@@ -1,14 +1,14 @@
 import { formatTierGuide, formatUsageLimits, getUsageLimits } from "./usage-limits.js";
 
-const QUOTA_FALLBACK = `OpenCode Go usage limits — unavailable right now (the docs could not be fetched and no cached snapshot exists).
-All models share a single dollar budget per 5h / week / month, so an expensive model drains it in far fewer requests.`;
+const QUOTA_FALLBACK = `OpenCode Go allowance — unavailable right now (the Go endpoints could not be fetched and no cached snapshot exists).
+All models share a single dollar allowance per 5h / week / month, so an expensive model drains it in far fewer requests.`;
 
 /**
  * Build the MCP server instructions.
  *
- * Only the spend budget is embedded from the daily snapshot: per-model quotas
- * ride along with `opencode_list_agents`, keyed by the real model id, so they
- * are deliberately not repeated here.
+ * Only the plan and the live allowance meters are embedded from the snapshot:
+ * per-model quotas ride along with `opencode_list_agents`, keyed by the real
+ * model id, so they are deliberately not repeated here.
  */
 export async function createDelegateTaskInstructions(): Promise<string> {
   const limits = await getUsageLimits();
@@ -21,7 +21,7 @@ Burning a scarce model on work a cheap model handles well is how a session runs 
 
 Choosing a model — pass it per task via the optional "model" input of opencode_start_task as 'providerID/modelID'. Build that string only from opencode_list_agents output: models.providers[].provider + '/' + models.providers[].models[].id, both copied verbatim. Never derive an id from a model's display name, and never assume a provider prefix — read it from the same models.providers[] entry that supplied the id. If opencode_start_task returns status "unknown_model", pick one of the available_models it returns instead of retrying a guessed id.
 
-Every model in that output carries a quota field: per_5h (estimated requests per 5 hours) and tier. Choose by tier:
+Every model in that output carries a quota field: monthly_usage (allowance dollars a month of typical use of that model burns), input_per_mtok/output_per_mtok (real USD per 1M tokens), and tier. Choose by tier:
 ${formatTierGuide()}
 Spread parallel tasks across models instead of firing every task at the same scarce one. models.providers[] is also the authority on what is actually enabled for the connected account.
 

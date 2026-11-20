@@ -3,7 +3,7 @@ import { index, integer, primaryKey, real, sqliteTable, text } from "drizzle-orm
 import type { ExecutionReport, ExpectedChange, VerificationCheck } from "../execution-report.js";
 import type { ExecutionUsageSnapshot, UsageBreakdown } from "../execution-usage.js";
 import type { CachedTaskResult } from "../task-registry.js";
-import type { ModelQuota, SpendBudget } from "../usage-limits.js";
+import type { AllowanceMeters, ModelQuota } from "../usage-limits.js";
 import type { WorkspaceMetadata } from "../workspace-manager.js";
 
 export const mcpInstances = sqliteTable("mcp_instances", {
@@ -124,7 +124,9 @@ export const quotaSnapshots = sqliteTable("quota_snapshots", {
   id: text("id").primaryKey(),
   source: text("source").notNull(),
   fetchedAt: text("fetched_at").notNull(),
-  spendBudget: text("spend_budget", { mode: "json" }).$type<SpendBudget>().notNull(),
+  plan: text("plan", { enum: ["go", "go-plus", "go-teams"] }),
+  allowance: text("allowance", { mode: "json" }).$type<AllowanceMeters | null>(),
+  allowanceReason: text("allowance_reason"),
   models: text("models", { mode: "json" }).$type<ModelQuota[]>().notNull(),
 });
 

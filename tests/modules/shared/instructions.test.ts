@@ -13,12 +13,40 @@ vi.mock("../../../src/modules/shared/usage-limits.js", async (importOriginal) =>
 });
 
 const LIMITS: UsageLimits = {
-  source: "https://opencode.ai/docs/es/go/#límites-de-uso",
-  fetchedAt: "2026-08-21T10:00:00.000Z",
-  spendBudget: { fiveHours: "$12", weekly: "$30", monthly: "$60" },
+  source: "https://opencode.ai/console/api/go/status",
+  fetchedAt: "2026-11-20T12:45:00.000Z",
+  plan: "go-plus",
+  allowance: {
+    fiveHour: {
+      used: 1.79046384,
+      limit: 48,
+      startsAt: "2026-11-20T12:39:53.000Z",
+      resetsAt: "2026-11-20T17:39:53.000Z",
+    },
+    week: {
+      used: 5.48923101,
+      limit: 120,
+      startsAt: "2026-11-16T00:00:00.000Z",
+      resetsAt: "2026-11-23T00:00:00.000Z",
+    },
+    month: { used: 68.85043821, limit: 240, startsAt: null, resetsAt: "2026-12-03T12:43:31.000Z" },
+  },
+  allowanceReason: null,
   models: [
-    { model: "Grok 4.5", perFiveHours: 120, perWeek: 300, perMonth: 600 },
-    { model: "MiMo-V2.5", perFiveHours: 30_100, perWeek: 75_200, perMonth: 150_400 },
+    {
+      model: "deepseek-v4.1-flash",
+      monthlyUsage: { go: 100, goPlus: 200, goTeams: 105 },
+      inputPerMTok: 0.15,
+      outputPerMTok: 0.6,
+      tier: "high-volume",
+    },
+    {
+      model: "glm-5.3",
+      monthlyUsage: { go: 500, goPlus: 1000, goTeams: 505 },
+      inputPerMTok: 1.4,
+      outputPerMTok: 4.4,
+      tier: "scarce",
+    },
   ],
 };
 
@@ -49,15 +77,27 @@ describe("createDelegateTaskInstructions", () => {
     );
   });
 
-  it("embeds the live spend budget and the tier legend", async () => {
+  it("embeds the live plan, meters and tier legend", async () => {
     getUsageLimitsMock.mockResolvedValue(LIMITS);
 
     const instructions = await createDelegateTaskInstructions();
 
-    expect(instructions).toContain("checked 2026-08-21");
-    expect(instructions).toContain("Shared spend budget: $12 per 5 hours");
-    expect(instructions).toContain("- high-volume: 3,000+ req/5h");
-    expect(instructions).toContain("- scarce: under 500 req/5h");
+    expect(instructions).toContain("checked 2026-11-20");
+    expect(instructions).toContain("Plan: go-plus.");
+    expect(instructions).toContain("- Month: $68.85 used of $240.00");
+    expect(instructions).toContain("- high-volume: output ≤ $0.75 per 1M tokens");
+    expect(instructions).toContain("- scarce: output > $3 per 1M tokens");
+  });
+
+  it("describes the quota fields list_agents reports", async () => {
+    getUsageLimitsMock.mockResolvedValue(LIMITS);
+
+    const instructions = await createDelegateTaskInstructions();
+
+    expect(instructions).toContain(
+      "monthly_usage (allowance dollars a month of typical use of that model burns)",
+    );
+    expect(instructions).toContain("input_per_mtok/output_per_mtok (real USD per 1M tokens)");
   });
 
   it("does not restate the per-model quotas that list_agents already reports", async () => {
@@ -65,8 +105,8 @@ describe("createDelegateTaskInstructions", () => {
 
     const instructions = await createDelegateTaskInstructions();
 
-    expect(instructions).not.toContain("Grok 4.5");
-    expect(instructions).not.toContain("30,100");
+    expect(instructions).not.toContain("deepseek-v4.1-flash");
+    expect(instructions).not.toContain("1000");
     // The tier-to-task mapping must appear exactly once.
     expect(instructions.match(/exploration/g)).toHaveLength(1);
   });
@@ -76,9 +116,9 @@ describe("createDelegateTaskInstructions", () => {
 
     const instructions = await createDelegateTaskInstructions();
 
-    expect(instructions).toContain("OpenCode Go usage limits — unavailable right now");
+    expect(instructions).toContain("OpenCode Go allowance — unavailable right now");
     // The tier legend is static, so it survives a failed fetch.
-    expect(instructions).toContain("- balanced: 500-2,999 req/5h");
+    expect(instructions).toContain("- balanced: output $0.75–$3 per 1M tokens");
     expect(instructions).toContain("opencode_wait_for_task");
   });
 });

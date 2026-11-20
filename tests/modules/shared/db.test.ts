@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import Database from "better-sqlite3";
 import { getTableConfig } from "drizzle-orm/sqlite-core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -180,17 +181,52 @@ describe("bootstrap", () => {
     expect(raw.prepare("SELECT COUNT(*) AS count FROM task_runs").get()).toEqual({ count: 0 });
   });
 
-  it("keeps user_version at 1 across re-initialization", () => {
+  it("keeps user_version at 2 across re-initialization", () => {
     getRawDb();
-    expect(getRawDb().pragma("user_version", { simple: true })).toBe(1);
+    expect(getRawDb().pragma("user_version", { simple: true })).toBe(2);
     closeDb();
 
     getRawDb();
-    expect(getRawDb().pragma("user_version", { simple: true })).toBe(1);
+    expect(getRawDb().pragma("user_version", { simple: true })).toBe(2);
     const count = getRawDb().prepare("SELECT COUNT(*) AS count FROM mcp_instances").get() as {
       count: number;
     };
     expect(count.count).toBe(2);
+  });
+
+  it("migrates a v1 database: reshapes quota_snapshots and bumps user_version", () => {
+    resetDbForTests();
+    mkdirSync(dirname(dbPath), { recursive: true });
+    const legacy = new Database(dbPath);
+    legacy.exec(
+      [
+        "BEGIN IMMEDIATE;",
+        "CREATE TABLE quota_snapshots (id TEXT PRIMARY KEY NOT NULL, source TEXT NOT NULL, fetched_at TEXT NOT NULL, spend_budget TEXT NOT NULL, models TEXT NOT NULL);",
+        "INSERT INTO quota_snapshots (id, source, fetched_at, spend_budget, models) VALUES ('opencode-go', 'https://example.test', '2026-01-01T00:00:00.000Z', '{}', '[]');",
+        "PRAGMA user_version = 1;",
+        "COMMIT;",
+      ].join("\n"),
+    );
+    legacy.close();
+
+    const raw = getRawDb();
+    expect(raw.pragma("user_version", { simple: true })).toBe(2);
+    const columns = (
+      raw.prepare("PRAGMA table_info(quota_snapshots)").all() as Array<{ name: string }>
+    ).map((column) => column.name);
+    expect(columns).toEqual([
+      "id",
+      "source",
+      "fetched_at",
+      "plan",
+      "allowance",
+      "allowance_reason",
+      "models",
+    ]);
+    // The dropped rows were only a refetchable cache, so emptiness is expected.
+    expect(getRawDb().prepare("SELECT COUNT(*) AS count FROM quota_snapshots").get()).toEqual({
+      count: 0,
+    });
   });
 });
 
@@ -231,9 +267,17 @@ describe("withImmediateTx", () => {
     withImmediateTx(() => {
       getRawDb()
         .prepare(
-          "INSERT INTO quota_snapshots (id, source, fetched_at, spend_budget, models) VALUES (?, ?, ?, ?, ?)",
+          "INSERT INTO quota_snapshots (id, source, fetched_at, plan, allowance, allowance_reason, models) VALUES (?, ?, ?, ?, ?, ?, ?)",
         )
-        .run("opencode-go", "https://example.test", "2026-01-01T00:00:00.000Z", "{}", "[]");
+        .run(
+          "opencode-go",
+          "https://example.test",
+          "2026-01-01T00:00:00.000Z",
+          "go-plus",
+          "{}",
+          null,
+          "[]",
+        );
     });
     expect(getRawDb().prepare("SELECT COUNT(*) AS count FROM quota_snapshots").get()).toEqual({
       count: 1,
@@ -246,9 +290,17 @@ describe("withImmediateTx", () => {
       withImmediateTx(() => {
         getRawDb()
           .prepare(
-            "INSERT INTO quota_snapshots (id, source, fetched_at, spend_budget, models) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO quota_snapshots (id, source, fetched_at, plan, allowance, allowance_reason, models) VALUES (?, ?, ?, ?, ?, ?, ?)",
           )
-          .run("opencode-go", "https://example.test", "2026-01-01T00:00:00.000Z", "{}", "[]");
+          .run(
+            "opencode-go",
+            "https://example.test",
+            "2026-01-01T00:00:00.000Z",
+            "go-plus",
+            "{}",
+            null,
+            "[]",
+          );
         throw new Error("boom");
       }),
     ).toThrow("boom");

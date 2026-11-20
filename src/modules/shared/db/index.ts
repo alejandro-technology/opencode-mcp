@@ -6,7 +6,7 @@ import Database from "better-sqlite3";
 import { type BetterSQLite3Database, drizzle } from "drizzle-orm/better-sqlite3";
 import * as schema from "./schema.js";
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 const DEFAULT_BUSY_TIMEOUT_MS = 5_000;
 const PID_REUSE_STALE_MS = 7 * 24 * 60 * 60 * 1000;
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
@@ -107,7 +107,9 @@ CREATE TABLE IF NOT EXISTS quota_snapshots (
   id TEXT PRIMARY KEY NOT NULL,
   source TEXT NOT NULL,
   fetched_at TEXT NOT NULL,
-  spend_budget TEXT NOT NULL,
+  plan TEXT,
+  allowance TEXT,
+  allowance_reason TEXT,
   models TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS workspace_leases (
@@ -179,8 +181,17 @@ function migrate(sqlite: RawDatabase): void {
   const current = sqlite.pragma("user_version", { simple: true }) as number;
   if (current >= SCHEMA_VERSION) return;
 
+  // v2 reshaped quota_snapshots (docs scrape -> live Go status); the table only
+  // holds a refetchable cache, so migrating always drops it and the fresh DDL
+  // recreates the current shape (a no-op on brand-new databases).
   sqlite.exec(
-    ["BEGIN IMMEDIATE;", DDL, `PRAGMA user_version = ${SCHEMA_VERSION};`, "COMMIT;"].join("\n"),
+    [
+      "BEGIN IMMEDIATE;",
+      "DROP TABLE IF EXISTS quota_snapshots;",
+      DDL,
+      `PRAGMA user_version = ${SCHEMA_VERSION};`,
+      "COMMIT;",
+    ].join("\n"),
   );
 }
 

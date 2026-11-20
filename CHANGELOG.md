@@ -9,6 +9,39 @@ Releases before `1.2.0` predate this file and are not documented here.
 
 ## Unreleased
 
+- **Real OpenCode Go quota data replaces the docs scrape.** `usage-limits.ts`
+  now fetches `https://opencode.ai/console/api/go/status` (plan +
+  shared-allowance meters for the 5h/week/month windows, real used/limit
+  dollars with reset timestamps) and the public
+  `https://opencode.ai/inference/go/v1/models` catalog (per-model
+  `go.monthly_usage` per plan and real token prices per 1M tokens) instead of
+  scraping a docs page that changed shape three times since it was first
+  parsed. Requires the account key in `OPENCODE_GO_API_KEY` for the meters;
+  without it the key falls back to the `opencode-go` credential opencode
+  already stores in `~/.local/share/opencode/auth.json` (written by
+  `/connect`), so a configured opencode needs no extra setup; if neither
+  source has a key the per-model catalog still loads and the meters report
+  what is missing.
+- **`opencode_list_agents` quota contract change.** Per-model `quota` is now
+  `{ monthly_usage, input_per_mtok, output_per_mtok, tier }` — the old
+  `per_5h` estimate is gone. `monthly_usage` is plan-specific allowance
+  dollars (`null` without a configured key or for free models); `tier` is
+  derived from the real output token price (≤ $0.75/1M → `high-volume`,
+  ≤ $3 → `balanced`, > $3 → `scarce`, $0 → `free`, no prices → `null`) and
+  may be `null`. Models sort by output price ascending. A new
+  `models.allowance` block carries the live meters (`{ meters, reason }`),
+  `models.quota_snapshot` gains `plan`, and ids join the catalog by exact id
+  (no slug mangling).
+- **Server instructions now embed the real plan and meters** (e.g.
+  `- Month: $68.85 used of $240.00 (resets …)`) with a hint to configure
+  `OPENCODE_GO_API_KEY` when they are unavailable, and the tier legend is
+  keyed by token price instead of the old req/5h estimates.
+- The snapshot TTL drops from 24h to 60s (the meters are live numbers;
+  `OPENCODE_MCP_LIMITS_TTL_MS` still overrides). DB `user_version` 2 drops
+  and recreates the v1 `quota_snapshots` shape (it only holds a refetchable
+  cache): `spend_budget` is replaced by `plan`, `allowance` and
+  `allowance_reason`.
+
 ## [1.5.0] — 2026-11-12
 
 Task, run, server, workspace, and usage records now live in a shared SQLite

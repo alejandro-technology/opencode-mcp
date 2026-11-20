@@ -8,12 +8,11 @@ import { jsonError, jsonResult } from "../shared/mcp-result.js";
 import { clientForServer } from "../shared/opencode-client.js";
 import { getServer } from "../shared/server-registry.js";
 import {
+  type GoPlanId,
   getUsageLimits,
-  HIGH_VOLUME_MIN,
   type ModelQuota,
   type QuotaTier,
   quotaByModelId,
-  quotaTier,
   type UsageLimits,
 } from "../shared/usage-limits.js";
 
@@ -40,40 +39,75 @@ function toAgentSummary(agent: Agent): AgentSummary {
   };
 }
 
+// The Go status payload names the plan "go-plus"; the catalog's monthly_usage
+// keys are camel-cased the same way the snapshot stores them.
+const PLAN_KEY: Record<GoPlanId, "go" | "goPlus" | "goTeams"> = {
+  go: "go",
+  "go-plus": "goPlus",
+  "go-teams": "goTeams",
+};
+
 interface ModelSummary {
   /** The model id to combine with `provider` as "provider/id". */
   id: string;
-  /** OpenCode Go quota for this model, or `null` when the docs list none. */
-  quota: { per_5h: number; tier: QuotaTier } | null;
+  /** OpenCode Go quota for this model, or `null` when the Go catalog lists none. */
+  quota: {
+    /** Allowance dollars a month of typical use of this model burns on the current plan. */
+    monthly_usage: number | null;
+    /** Real token price, USD per 1M input tokens. */
+    input_per_mtok: number | null;
+    /** Real token price, USD per 1M output tokens. */
+    output_per_mtok: number | null;
+    tier: QuotaTier | null;
+  } | null;
 }
 
 function modelSortScore(model: ModelSummary): number {
-  return model.quota ? model.quota.per_5h : -1;
+  const output = model.quota?.output_per_mtok;
+  return output ?? Number.POSITIVE_INFINITY;
 }
 
-function toProviderSummary(provider: Provider, quotas: Map<string, ModelQuota>) {
+function toProviderSummary(
+  provider: Provider,
+  quotas: Map<string, ModelQuota>,
+  plan: GoPlanId | null,
+) {
   return {
     provider: provider.id,
     name: provider.name,
     models: Object.keys(provider.models)
-      .map((id) => toModelSummary(id, quotas.get(id)))
-      .sort((a, b) => modelSortScore(b) - modelSortScore(a)),
+      .map((id) => toModelSummary(id, quotas.get(id), plan))
+      .sort((a, b) => modelSortScore(a) - modelSortScore(b)),
   };
 }
 
-function toModelSummary(id: string, quota: ModelQuota | undefined): ModelSummary {
+function toModelSummary(
+  id: string,
+  quota: ModelQuota | undefined,
+  plan: GoPlanId | null,
+): ModelSummary {
   if (!quota) return { id, quota: null };
   return {
     id,
-    quota: { per_5h: quota.perFiveHours ?? HIGH_VOLUME_MIN, tier: quotaTier(quota.perFiveHours) },
+    quota: {
+      monthly_usage: plan ? (quota.monthlyUsage?.[PLAN_KEY[plan]] ?? null) : null,
+      input_per_mtok: quota.inputPerMTok,
+      output_per_mtok: quota.outputPerMTok,
+      tier: quota.tier,
+    },
   };
 }
 
-// Tells the caller whether a `quota: null` means "not an OpenCode Go model" or
-// "we never got the table" — the two are indistinguishable per model.
 function toQuotaSnapshot(limits: UsageLimits | null) {
   if (!limits) return null;
-  return { source: limits.source, checked: limits.fetchedAt.slice(0, 10) };
+  return { source: limits.source, checked: limits.fetchedAt.slice(0, 10), plan: limits.plan };
+}
+
+// `meters` carries the real allowance windows (used/limit/resetsAt) when the
+// Go status endpoint answered; `reason` explains their absence otherwise.
+function toAllowance(limits: UsageLimits | null) {
+  if (!limits) return null;
+  return { meters: limits.allowance, reason: limits.allowanceReason };
 }
 
 function errorMessage(error: unknown): string {
@@ -201,8 +235,11 @@ export function registerOpencodeListAgents(server: McpServer) {
           models: {
             defaults,
             quota_snapshot: toQuotaSnapshot(limits),
+            allowance: toAllowance(limits),
             ...collectLocalUsage(),
-            providers: providers.map((provider) => toProviderSummary(provider, quotas)),
+            providers: providers.map((provider) =>
+              toProviderSummary(provider, quotas, limits?.plan ?? null),
+            ),
           },
         });
       } catch (error) {

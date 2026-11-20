@@ -172,6 +172,7 @@ describe("opencode_list_agents", () => {
             models: {
               defaults: { anthropic: "claude-sonnet-5" },
               quota_snapshot: null,
+              allowance: null,
               local_usage: null,
               local_usage_reason: NO_LEDGER_REASON,
               providers: [
@@ -191,17 +192,52 @@ describe("opencode_list_agents", () => {
     });
   });
 
-  it("joins the cached quota table onto live model ids", async () => {
+  it("joins the Go snapshot onto live model ids and exposes the real meters", async () => {
     registerServer({ serverId: "srv-1", baseUrl: "http://127.0.0.1:4096", close: vi.fn() });
     getUsageLimitsMock.mockResolvedValue({
-      source: "https://opencode.ai/docs/es/go/#l\u00edmites-de-uso",
-      fetchedAt: "2026-08-21T10:00:00.000Z",
-      spendBudget: { fiveHours: "$12", weekly: "$30", monthly: "$60" },
+      source: "https://opencode.ai/console/api/go/status",
+      fetchedAt: "2026-11-20T12:45:00.000Z",
+      plan: "go-plus",
+      allowance: {
+        fiveHour: null,
+        week: null,
+        month: {
+          used: 68.85,
+          limit: 240,
+          startsAt: null,
+          resetsAt: "2026-12-03T12:43:31.000Z",
+        },
+      },
+      allowanceReason: null,
       models: [
-        { model: "MiMo-V2.5", perFiveHours: 30_100, perWeek: 75_200, perMonth: 150_400 },
-        { model: "GLM-5.2", perFiveHours: 880, perWeek: 2_150, perMonth: 4_300 },
-        { model: "Grok 4.5", perFiveHours: 120, perWeek: 300, perMonth: 600 },
-        { model: "Ox Alpha Free", perFiveHours: null, perWeek: null, perMonth: null },
+        {
+          model: "mimo-v2.5",
+          monthlyUsage: { go: 30, goPlus: 90, goTeams: 35 },
+          inputPerMTok: 0.14,
+          outputPerMTok: 0.28,
+          tier: "high-volume",
+        },
+        {
+          model: "glm-5.2",
+          monthlyUsage: null,
+          inputPerMTok: 1.4,
+          outputPerMTok: 4.4,
+          tier: "scarce",
+        },
+        {
+          model: "grok-4.5",
+          monthlyUsage: { go: 15, goPlus: 60, goTeams: 20 },
+          inputPerMTok: 2,
+          outputPerMTok: 6,
+          tier: "scarce",
+        },
+        {
+          model: "ox-alpha-free",
+          monthlyUsage: null,
+          inputPerMTok: 0,
+          outputPerMTok: 0,
+          tier: "free",
+        },
       ],
     });
     mockClient({
@@ -227,31 +263,83 @@ describe("opencode_list_agents", () => {
     const payload = JSON.parse(result.content[0].text);
 
     expect(payload.models.quota_snapshot).toEqual({
-      source: "https://opencode.ai/docs/es/go/#l\u00edmites-de-uso",
-      checked: "2026-08-21",
+      source: "https://opencode.ai/console/api/go/status",
+      checked: "2026-11-20",
+      plan: "go-plus",
     });
+    expect(payload.models.allowance).toEqual({
+      meters: {
+        fiveHour: null,
+        week: null,
+        month: { used: 68.85, limit: 240, startsAt: null, resetsAt: "2026-12-03T12:43:31.000Z" },
+      },
+      reason: null,
+    });
+    // Sorted by output price: the free model first, the priciest last.
     expect(payload.models.providers[0].models).toEqual([
-      { id: "mimo-v2.5", quota: { per_5h: 30_100, tier: "high-volume" } },
-      { id: "ox-alpha-free", quota: { per_5h: 3_000, tier: "free" } },
-      { id: "glm-5.2", quota: { per_5h: 880, tier: "balanced" } },
-      { id: "grok-4.5", quota: { per_5h: 120, tier: "scarce" } },
+      {
+        id: "ox-alpha-free",
+        quota: { monthly_usage: null, input_per_mtok: 0, output_per_mtok: 0, tier: "free" },
+      },
+      {
+        id: "mimo-v2.5",
+        quota: {
+          monthly_usage: 90,
+          input_per_mtok: 0.14,
+          output_per_mtok: 0.28,
+          tier: "high-volume",
+        },
+      },
+      {
+        id: "glm-5.2",
+        quota: { monthly_usage: null, input_per_mtok: 1.4, output_per_mtok: 4.4, tier: "scarce" },
+      },
+      {
+        id: "grok-4.5",
+        quota: { monthly_usage: 60, input_per_mtok: 2, output_per_mtok: 6, tier: "scarce" },
+      },
     ]);
-    // Not an OpenCode Go model: no row in the docs table.
+    // Not an OpenCode Go model: no row in the Go catalog.
     expect(payload.models.providers[1].models).toEqual([{ id: "big-pickle", quota: null }]);
   });
 
-  it("sorts models by tier and per_5h descending, and joins dot-to-dash ids", async () => {
+  it("reports plan-less monthly usage and sorts unpriced models last", async () => {
     registerServer({ serverId: "srv-1", baseUrl: "http://127.0.0.1:4096", close: vi.fn() });
     getUsageLimitsMock.mockResolvedValue({
-      source: "https://opencode.ai/docs/es/go/#l\u00edmites-de-uso",
-      fetchedAt: "2026-08-21T10:00:00.000Z",
-      spendBudget: { fiveHours: "$12", weekly: "$30", monthly: "$60" },
+      source: "https://opencode.ai/console/api/go/status",
+      fetchedAt: "2026-11-20T12:45:00.000Z",
+      plan: null,
+      allowance: null,
+      allowanceReason: "no OpenCode Go key found (OPENCODE_GO_API_KEY or opencode's auth.json)",
       models: [
-        { model: "Claude Haiku 5.5", perFiveHours: 5_000, perWeek: 12_500, perMonth: 25_000 },
-        { model: "MiMo-V2.5", perFiveHours: 30_100, perWeek: 75_200, perMonth: 150_400 },
-        { model: "GLM-5.2", perFiveHours: 880, perWeek: 2_150, perMonth: 4_300 },
-        { model: "Grok 4.5", perFiveHours: 120, perWeek: 300, perMonth: 600 },
-        { model: "Ox Alpha Free", perFiveHours: null, perWeek: null, perMonth: null },
+        {
+          model: "grok-4.5",
+          monthlyUsage: { go: 15, goPlus: 60, goTeams: 20 },
+          inputPerMTok: 2,
+          outputPerMTok: 6,
+          tier: "scarce",
+        },
+        {
+          model: "mimo-v2.5",
+          monthlyUsage: { go: 30, goPlus: 90, goTeams: 35 },
+          inputPerMTok: 0.14,
+          outputPerMTok: 0.28,
+          tier: "high-volume",
+        },
+        {
+          model: "ox-alpha-free",
+          monthlyUsage: null,
+          inputPerMTok: 0,
+          outputPerMTok: 0,
+          tier: "free",
+        },
+        {
+          model: "claude-haiku-5-5",
+          monthlyUsage: { go: 15, goPlus: 60, goTeams: 20 },
+          inputPerMTok: null,
+          outputPerMTok: null,
+          tier: null,
+        },
       ],
     });
     mockClient({
@@ -266,7 +354,6 @@ describe("opencode_list_agents", () => {
                 "mimo-v2.5": {},
                 "ox-alpha-free": {},
                 "claude-haiku-5-5": {},
-                "glm-5.2": {},
               },
             },
             {
@@ -286,14 +373,41 @@ describe("opencode_list_agents", () => {
     const result = await handler({ server_id: "srv-1" });
     const payload = JSON.parse(result.content[0].text);
 
+    expect(payload.models.quota_snapshot).toEqual({
+      source: "https://opencode.ai/console/api/go/status",
+      checked: "2026-11-20",
+      plan: null,
+    });
+    expect(payload.models.allowance).toEqual({
+      meters: null,
+      reason: "no OpenCode Go key found (OPENCODE_GO_API_KEY or opencode's auth.json)",
+    });
+    // Without a plan no monthly usage can be selected, but prices still order
+    // the models; the unpriced one and the un-Go models land at the end.
     expect(payload.models.providers[0].models).toEqual([
-      { id: "mimo-v2.5", quota: { per_5h: 30_100, tier: "high-volume" } },
-      { id: "claude-haiku-5-5", quota: { per_5h: 5_000, tier: "high-volume" } },
-      { id: "ox-alpha-free", quota: { per_5h: 3_000, tier: "free" } },
-      { id: "glm-5.2", quota: { per_5h: 880, tier: "balanced" } },
-      { id: "grok-4.5", quota: { per_5h: 120, tier: "scarce" } },
+      {
+        id: "ox-alpha-free",
+        quota: { monthly_usage: null, input_per_mtok: 0, output_per_mtok: 0, tier: "free" },
+      },
+      {
+        id: "mimo-v2.5",
+        quota: {
+          monthly_usage: null,
+          input_per_mtok: 0.14,
+          output_per_mtok: 0.28,
+          tier: "high-volume",
+        },
+      },
+      {
+        id: "grok-4.5",
+        quota: { monthly_usage: null, input_per_mtok: 2, output_per_mtok: 6, tier: "scarce" },
+      },
+      {
+        id: "claude-haiku-5-5",
+        quota: { monthly_usage: null, input_per_mtok: null, output_per_mtok: null, tier: null },
+      },
     ]);
-    // OpenCode provider models have no docs row, so they sort after free.
+    // OpenCode provider models have no Go row, so they sort after priced ones.
     expect(payload.models.providers[1].models).toEqual([
       { id: "big-pickle", quota: null },
       { id: "tiny-pickle", quota: null },
@@ -320,6 +434,7 @@ describe("opencode_list_agents", () => {
             models: {
               defaults: {},
               quota_snapshot: null,
+              allowance: null,
               local_usage: null,
               local_usage_reason: NO_LEDGER_REASON,
               providers: [],
