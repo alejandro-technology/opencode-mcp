@@ -3,20 +3,21 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { registerServer, removeServer } from "../../../src/modules/servers/index.js";
+import { registerServer, removeServer } from "../../../../src/modules/servers/index.js";
 import {
   registerTask,
   releaseTaskDispatch,
   removeTask,
   reserveTaskDispatch,
-} from "../../../src/modules/shared/task-registry.js";
+} from "../../../../src/modules/shared/task-registry.js";
 import {
   acquireManagedWorkspaceDispatch,
   associateManagedWorkspaceTask,
+  cleanupWorkspace,
   createManagedWorkspace,
-} from "../../../src/modules/shared/workspace-manager.js";
-import { registerOpencodeCleanupWorkspace } from "../../../src/modules/tools/cleanup_workspace.js";
-import { createFakeMcpServer } from "../../../src/test-utils/fake-mcp-server.js";
+} from "../../../../src/modules/workspaces/index.js";
+import { registerOpencodeCleanupWorkspace } from "../../../../src/modules/workspaces/presentation/mcp/cleanup-workspace.js";
+import { createFakeMcpServer } from "../../../../src/test-utils/fake-mcp-server.js";
 
 const roots: string[] = [];
 let sequence = 0;
@@ -68,7 +69,7 @@ async function setup(reportReady = true) {
     ],
   });
   const fake = createFakeMcpServer();
-  registerOpencodeCleanupWorkspace(fake.server);
+  registerOpencodeCleanupWorkspace(fake.server, cleanupWorkspace);
   return { root, source, workspace, workspaceId, taskId, handler: fake.getHandler() };
 }
 
@@ -149,7 +150,7 @@ describe("opencode_cleanup_workspace", () => {
     });
     const workspace = await createManagedWorkspace(serverId, source);
     const fake = createFakeMcpServer();
-    registerOpencodeCleanupWorkspace(fake.server);
+    registerOpencodeCleanupWorkspace(fake.server, cleanupWorkspace);
     expect(payload(await fake.getHandler()({ workspace_id: workspace.workspace_id })).status).toBe(
       "removed",
     );
@@ -166,14 +167,14 @@ describe("opencode_cleanup_workspace", () => {
       status: "removed",
       workspace: { state: "removed", managed: true },
     });
-    const task = (await import("../../../src/modules/shared/task-registry.js")).getTask(taskId);
+    const task = (await import("../../../../src/modules/shared/task-registry.js")).getTask(taskId);
     expect(task?.workspace?.state).toBe("removed");
     expect(payload(await handler({ workspace_id: workspaceId })).status).toBe("removed");
   });
 
   it("does not remove a workspace when its task ownership metadata no longer agrees", async () => {
     const { handler, workspaceId, taskId } = await setup();
-    const registry = await import("../../../src/modules/shared/task-registry.js");
+    const registry = await import("../../../../src/modules/shared/task-registry.js");
     const task = registry.getTask(taskId);
     if (!task) throw new Error("cleanup fixture task was not registered");
     task.workspaceId = "other-id";
@@ -194,7 +195,7 @@ describe("opencode_cleanup_workspace", () => {
     ).toBe("workspace_ownership_mismatch");
 
     const pendingCheck = await setup();
-    const task = (await import("../../../src/modules/shared/task-registry.js")).getTask(
+    const task = (await import("../../../../src/modules/shared/task-registry.js")).getTask(
       pendingCheck.taskId,
     );
     const run = task?.runs?.[0];
@@ -221,9 +222,9 @@ describe("opencode_cleanup_workspace", () => {
     ).toBe("removed");
 
     const emptyHistory = await setup();
-    const taskWithoutRuns = (await import("../../../src/modules/shared/task-registry.js")).getTask(
-      emptyHistory.taskId,
-    );
+    const taskWithoutRuns = (
+      await import("../../../../src/modules/shared/task-registry.js")
+    ).getTask(emptyHistory.taskId);
     if (!taskWithoutRuns) throw new Error("cleanup fixture task was not registered");
     taskWithoutRuns.runs = undefined;
     expect(
@@ -232,55 +233,119 @@ describe("opencode_cleanup_workspace", () => {
   });
 
   it("converts non-Git removal exceptions into useful cleanup errors", async () => {
-    const managerPath = "../../../src/modules/shared/workspace-manager.js";
+    const { cleanupWorkspace: cleanupUseCase } = await import(
+      "../../../../src/modules/workspaces/application/cleanup-workspace.js"
+    );
     const metadata = {
       workspace_id: "mock-workspace",
-      mode: "worktree",
+      mode: "worktree" as const,
       source_directory: "/src",
       execution_directory: "/work",
       managed: true,
-      state: "active",
+      state: "active" as const,
     };
-    vi.doMock(managerPath, () => ({
-      managedWorkspaceTaskIds: () => ["mock-task"],
-      releaseManagedWorkspaceCleanup: vi.fn(),
-      removeManagedWorkspace: vi
-        .fn()
-        .mockRejectedValueOnce(new Error("cleanup I/O failure"))
-        .mockRejectedValueOnce("raw cleanup failure"),
-      reserveManagedWorkspaceCleanup: () => ({ handle: {}, taskIds: [] }),
-      workspaceMetadata: vi
+    const releaseCleanup = vi.fn();
+    const finalizeRemoval = vi.fn();
+    const releaseDispatch = vi.fn();
+    const setWorkspace = vi.fn();
+    const store = {
+      register: () => {},
+      metadata: vi
         .fn()
         .mockReturnValueOnce(metadata)
         .mockReturnValueOnce(metadata)
         .mockReturnValueOnce(metadata)
         .mockReturnValueOnce(undefined),
-    }));
-    vi.resetModules();
-    const tasks = await import("../../../src/modules/shared/task-registry.js");
-    tasks.registerTask({
+      taskIds: () => ["mock-task"],
+      associateTask: () => false,
+      activeRecord: () => undefined,
+      acquireDispatch: () => undefined,
+      reserveCleanup: () => ({
+        handle: {} as never,
+        taskIds: [],
+        serverId: "mock-server",
+        executionDirectory: "/work",
+        sessionIds: [],
+        finalize: finalizeRemoval,
+      }),
+      releaseCleanup,
+      requireCleanupReservation: () => ({
+        handle: {} as never,
+        taskIds: [],
+        serverId: "mock-server",
+        executionDirectory: "/work",
+        sessionIds: [],
+        finalize: finalizeRemoval,
+      }),
+    };
+    const remove = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("cleanup I/O failure"))
+      .mockRejectedValueOnce("raw cleanup failure")
+      .mockResolvedValueOnce({ status: "removed" });
+    const ports = {
+      git: { create: vi.fn(), describe: vi.fn(), remove },
+      store,
+      permissions: {
+        getServer: () => undefined,
+        registerSession: vi.fn(),
+        unregisterSessions: vi.fn(),
+        stopScope: vi.fn(),
+      },
+      tasks: {
+        reserveDispatch: () => true,
+        releaseDispatch,
+        get: () => ({ workspaceId: "mock-workspace", runs: [] }),
+        setWorkspace,
+      },
+    } as unknown as Parameters<typeof cleanupUseCase>[0];
+    expect(await cleanupUseCase(ports, { workspace_id: "mock-workspace" })).toMatchObject({
+      kind: "error",
+      status: "cleanup_failed",
+      message: "cleanup I/O failure",
+    });
+    expect(await cleanupUseCase(ports, { workspace_id: "mock-workspace" })).toMatchObject({
+      kind: "error",
+      status: "cleanup_failed",
+      message: "raw cleanup failure",
+    });
+    const removed = await cleanupUseCase(ports, { workspace_id: "mock-workspace" });
+    expect(removed).toEqual({ kind: "removed", workspace: undefined });
+    expect(finalizeRemoval).toHaveBeenCalled();
+    expect(setWorkspace).toHaveBeenCalledWith("mock-task", undefined);
+    expect(releaseCleanup).toHaveBeenCalledTimes(3);
+    expect(releaseDispatch).toHaveBeenCalledTimes(3);
+    expect(releaseDispatch).toHaveBeenNthCalledWith(1, "mock-task");
+  });
+
+  it("propagates the removed workspace onto surviving task records only", async () => {
+    const { registerTask, getTask, removeTask } = await import(
+      "../../../../src/modules/shared/task-registry.js"
+    );
+    const { cleanupTaskRegistry } = await import(
+      "../../../../src/modules/workspaces/composition.js"
+    );
+    const metadata = {
+      workspace_id: "mock-workspace",
+      mode: "worktree" as const,
+      source_directory: "/src",
+      execution_directory: "/work",
+      managed: true,
+      state: "removed" as const,
+    };
+    registerTask({
       taskId: "mock-task",
       serverId: "mock-server",
       sessionId: "mock-session",
       workspaceId: "mock-workspace",
-      workspace: metadata,
+      workspace: { ...metadata, state: "active" as const },
       runs: [],
     });
-    const tool = await import("../../../src/modules/tools/cleanup_workspace.js");
-    const fake = createFakeMcpServer();
-    tool.registerOpencodeCleanupWorkspace(fake.server);
-    const handler = fake.getHandler();
-    expect(payload(await handler({ workspace_id: "mock-workspace" }))).toMatchObject({
-      status: "cleanup_failed",
-      message: "cleanup I/O failure",
-    });
-    expect(payload(await handler({ workspace_id: "mock-workspace" }))).toMatchObject({
-      status: "cleanup_failed",
-      message: "raw cleanup failure",
-    });
-    expect(payload(await handler({ workspace_id: "mock-workspace" })).status).toBe("removed");
-    expect(tasks.getTask("mock-task")?.workspace).toEqual(metadata);
-    vi.doUnmock(managerPath);
-    vi.resetModules();
+    cleanupTaskRegistry.setWorkspace("mock-task", metadata);
+    expect(getTask("mock-task")?.workspace).toEqual(metadata);
+    cleanupTaskRegistry.setWorkspace("mock-missing", metadata);
+    cleanupTaskRegistry.setWorkspace("mock-task", undefined);
+    expect(getTask("mock-task")?.workspace).toEqual(metadata);
+    removeTask("mock-task");
   });
 });

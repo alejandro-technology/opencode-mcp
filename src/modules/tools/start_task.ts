@@ -15,13 +15,6 @@ import { sendPromptAndClassify } from "../shared/prompt-dispatch.js";
 import { observeRun } from "../shared/run-observer.js";
 import { registerTask, removeTask, type TaskRunRecord } from "../shared/task-registry.js";
 import {
-  acquireManagedWorkspaceDispatch,
-  associateManagedWorkspaceTask,
-  createManagedWorkspace,
-  registerManagedWorkspaceSession,
-  sharedWorkspaceMetadata,
-} from "../shared/workspace-manager.js";
-import {
   captureWorkspace,
   type ExpectedChange,
   releaseWorkspace,
@@ -31,6 +24,13 @@ import {
   validateRelativePath,
   type WorkspaceSnapshot,
 } from "../verification/index.js";
+import {
+  acquireManagedWorkspaceDispatch,
+  associateManagedWorkspaceTask,
+  createManagedWorkspace,
+  registerManagedWorkspaceSession,
+  sharedWorkspaceMetadata,
+} from "../workspaces/index.js";
 
 const expectedChangeSchema = z.object({
   path: z.string().refine(validateRelativePath),

@@ -19,7 +19,7 @@ import {
   resetWorkspaceManagerForTests,
   sharedWorkspaceMetadata,
   workspaceMetadata,
-} from "../../../src/modules/shared/workspace-manager.js";
+} from "../../../src/modules/workspaces/index.js";
 
 const roots: string[] = [];
 

@@ -129,7 +129,7 @@ describe("opencode_start_task", () => {
       source_dirty: false,
       state: "active",
     };
-    const managerPath = "../../../src/modules/shared/workspace-manager.js";
+    const managerPath = "../../../src/modules/workspaces/index.js";
     vi.doMock(managerPath, () => ({
       createManagedWorkspace: vi.fn().mockResolvedValue(workspace),
       acquireManagedWorkspaceDispatch: () => undefined,
@@ -282,7 +282,7 @@ describe("opencode_start_task", () => {
       source_dirty: false,
       state: "active",
     };
-    const managerPath = "../../../src/modules/shared/workspace-manager.js";
+    const managerPath = "../../../src/modules/workspaces/index.js";
     vi.doMock(managerPath, () => ({
       createManagedWorkspace: vi.fn().mockResolvedValue(workspace),
       acquireManagedWorkspaceDispatch: () => () => {},
@@ -390,7 +390,7 @@ describe("opencode_start_task", () => {
       source_dirty: false,
       state: "active",
     };
-    const managerPath = "../../../src/modules/shared/workspace-manager.js";
+    const managerPath = "../../../src/modules/workspaces/index.js";
     const managerMock = () => ({
       createManagedWorkspace: vi.fn().mockResolvedValue(workspace),
       acquireManagedWorkspaceDispatch: () => () => {},
@@ -1178,7 +1178,7 @@ describe("opencode_start_task", () => {
     const registry = await import("../../../src/modules/servers/index.js");
     const tasks = await import("../../../src/modules/shared/task-registry.js");
     const reports = await import("../../../src/modules/verification/index.js");
-    const cleanupModule = await import("../../../src/modules/tools/cleanup_workspace.js");
+    const cleanupModule = await import("../../../src/modules/workspaces/index.js");
     registry.registerServer({
       serverId: "worktree-server",
       baseUrl: "http://localhost",
@@ -1257,7 +1257,10 @@ describe("opencode_start_task", () => {
         result: "cached second run",
       };
       const cleanup = createFakeMcpServer();
-      cleanupModule.registerOpencodeCleanupWorkspace(cleanup.server);
+      cleanupModule.registerOpencodeCleanupWorkspace(
+        cleanup.server,
+        cleanupModule.cleanupWorkspace,
+      );
       const removed = await cleanup.getHandler()({ workspace_id: data.workspace_id });
       expect(JSON.parse(removed.content[0].text).status).toBe("removed");
       const afterRemoval = await continuationServer.getHandler()({

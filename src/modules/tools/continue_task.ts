@@ -14,7 +14,6 @@ import {
   rollbackTaskRun,
   type TaskRunRecord,
 } from "../shared/task-registry.js";
-import { acquireManagedWorkspaceDispatch } from "../shared/workspace-manager.js";
 import {
   captureWorkspace,
   type ExpectedChange,
@@ -25,6 +24,7 @@ import {
   validateRelativePath,
   type WorkspaceSnapshot,
 } from "../verification/index.js";
+import { acquireManagedWorkspaceDispatch } from "../workspaces/index.js";
 
 const expectedChangeSchema = z.object({
   path: z.string().refine(validateRelativePath),

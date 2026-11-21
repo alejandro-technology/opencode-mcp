@@ -1,3 +1,12 @@
+/**
+ * Infrastructure: real Git worktree execution.
+ *
+ * Creates detached managed worktrees, verifies handle ownership by object
+ * identity, protects against source/worktree aliasing and common-dir
+ * tampering, enforces dirty checks, and persists every transition to the
+ * shared SQLite workspaces table. The handles Map is the process-wide single
+ * instance of live worktree handles.
+ */
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, realpath } from "node:fs/promises";
@@ -5,58 +14,20 @@ import { homedir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import { eq } from "drizzle-orm";
-import { getDb, getInstanceId, getRawDb, withImmediateTx } from "./db/index.js";
-import * as schema from "./db/schema.js";
+import { getDb, getInstanceId, getRawDb, withImmediateTx } from "../../shared/db/index.js";
+import * as schema from "../../shared/db/schema.js";
+import type { GitWorkspacePort } from "../application/ports.js";
+import type {
+  CreateGitWorkspaceOptions,
+  GitRunner,
+  GitWorkspace,
+  RemoveGitWorkspaceOptions,
+} from "../domain/git-workspace.js";
+import { GitWorkspaceError } from "../domain/git-workspace.js";
 
 const execFileAsync = promisify(execFile);
 const COMMAND_TIMEOUT_MS = 10_000;
 const handles = new Map<string, { workspace: GitWorkspace; runGit: GitRunner }>();
-
-export type GitRunner = (cwd: string, args: string[]) => Promise<string>;
-
-export type GitWorkspace = {
-  id: string;
-  sourceDirectory: string;
-  repositoryDirectory: string;
-  worktreeDirectory: string;
-  executionDirectory: string;
-  baseCommit: string;
-  sourceDirty: boolean;
-  managed: true;
-};
-
-export type CreateGitWorkspaceOptions = {
-  baseRef?: string;
-  serverId?: string;
-  /** Internal test seam; production callers should use the managed cache parent. */
-  workspaceParent?: string;
-  /** Internal command boundary for deterministic failure-path tests. */
-  gitRunner?: GitRunner;
-  /** Internal executable override for testing missing-Git behavior. */
-  gitExecutable?: string;
-};
-
-export type RemoveGitWorkspaceOptions = { discardChanges?: boolean };
-export type GitWorkspaceErrorCode =
-  | "git_unavailable"
-  | "not_repository"
-  | "invalid_base_ref"
-  | "missing_execution_directory"
-  | "provision_failed"
-  | "not_owned"
-  | "tampered"
-  | "dirty"
-  | "remove_failed";
-
-export class GitWorkspaceError extends Error {
-  constructor(
-    public readonly code: GitWorkspaceErrorCode,
-    message: string,
-  ) {
-    super(message);
-    this.name = "GitWorkspaceError";
-  }
-}
 
 function gitRunner(executable: string): GitRunner {
   return async (cwd, args) => {
@@ -367,4 +338,8 @@ export function resetGitWorkspaceForTests(): void {
   handles.clear();
 }
 
-export const resetGitWorkspacesForTests = resetGitWorkspaceForTests;
+export const gitWorktreeAdapter: GitWorkspacePort = {
+  create: createGitWorkspace,
+  describe: describeGitWorkspace,
+  remove: removeGitWorkspace,
+};

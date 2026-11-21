@@ -4,9 +4,9 @@ import {
   registerOpencodeListServers,
   registerOpencodeStartServer,
 } from "../servers/index.js";
+import { cleanupWorkspace, registerOpencodeCleanupWorkspace } from "../workspaces/index.js";
 // Tools
 import { registerOpencodeCancelTask } from "./cancel_task.js";
-import { registerOpencodeCleanupWorkspace } from "./cleanup_workspace.js";
 import { registerOpencodeContinueTask } from "./continue_task.js";
 import { registerOpencodeGetTaskResult } from "./get_task_result.js";
 import { registerOpencodeGetTaskStatus } from "./get_task_status.js";
@@ -25,5 +25,5 @@ export function registerTools(server: McpServer) {
   registerOpencodeWaitForTask(server);
   registerOpencodeContinueTask(server);
   registerOpencodeCancelTask(server);
-  registerOpencodeCleanupWorkspace(server);
+  registerOpencodeCleanupWorkspace(server, cleanupWorkspace);
 }

@@ -20,7 +20,7 @@ import {
   type GitRunner,
   GitWorkspaceError,
   removeGitWorkspace,
-} from "../../../src/modules/shared/git-workspace.js";
+} from "../../../src/modules/workspaces/index.js";
 
 const roots: string[] = [];
 
@@ -314,7 +314,7 @@ import {
   getGitWorkspaceById,
   hydrateGitWorkspace,
   resetGitWorkspaceForTests,
-} from "../../../src/modules/shared/git-workspace.js";
+} from "../../../src/modules/workspaces/index.js";
 
 describe("cross-restart worktree re-hydration", () => {
   it("re-hydrates a worktree from SQLite after clearing in-memory handles", async () => {
