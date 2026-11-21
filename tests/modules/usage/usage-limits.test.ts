@@ -2,8 +2,12 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getDb, getRawDb, resetDbForTests } from "../../../src/modules/shared/db/index.js";
-import { quotaSnapshots } from "../../../src/modules/shared/db/schema.js";
+import {
+  getDb,
+  getRawDb,
+  resetDbForTests,
+} from "../../../src/modules/platform/infrastructure/persistence/sqlite/index.js";
+import { quotaSnapshots } from "../../../src/modules/platform/infrastructure/persistence/sqlite/schema.js";
 import type { UsageLimits } from "../../../src/modules/usage/domain/quota.js";
 import { getUsageLimits } from "../../../src/modules/usage/index.js";
 import {

@@ -4,7 +4,11 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getInstanceId, getRawDb, resetDbForTests } from "../../../src/modules/shared/db/index.js";
+import {
+  getInstanceId,
+  getRawDb,
+  resetDbForTests,
+} from "../../../src/modules/platform/infrastructure/persistence/sqlite/index.js";
 import {
   pruneTerminalTaskRuns,
   releaseWorkspace,

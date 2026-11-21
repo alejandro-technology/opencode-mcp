@@ -1,15 +1,14 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { jsonError, jsonResult } from "../../../shared/mcp-result.js";
+import { jsonError, jsonResult } from "../../../platform/index.js";
 import type { StopServerOutcome } from "../../domain/index.js";
 
 export type StopServerFn = (serverId: string) => Promise<StopServerOutcome>;
 
 /**
  * Register the stop tool. The stop use case is injected because its observer
- * drain still lives in legacy `shared/run-observer.ts`; the legacy adapter
- * wraps this registration, so this file imports no legacy runtime module
- * (only the shared result mapper, which is a transitional exception).
+ * drain lives in the tasks module (a servers->tasks import would close a
+ * module cycle); the tool registry wiring supplies `stopServerObservers`.
  */
 export function registerOpencodeStopServer(server: McpServer, stop: StopServerFn) {
   server.registerTool(

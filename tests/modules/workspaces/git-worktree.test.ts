@@ -309,7 +309,10 @@ describe("managed Git workspaces", () => {
   });
 });
 
-import { getRawDb, resetDbForTests } from "../../../src/modules/shared/db/index.js";
+import {
+  getRawDb,
+  resetDbForTests,
+} from "../../../src/modules/platform/infrastructure/persistence/sqlite/index.js";
 import {
   getGitWorkspaceById,
   hydrateGitWorkspace,

@@ -1,11 +1,6 @@
 import { realpath } from "node:fs/promises";
 import path from "node:path";
-import {
-  getInstanceId,
-  getRawDb,
-  isInstanceAlive,
-  withImmediateTx,
-} from "../../shared/db/index.js";
+import { getInstanceId, getRawDb, isInstanceAlive, withImmediateTx } from "../../platform/index.js";
 
 type WorkspaceLeaseRow = {
   lease_id: string;

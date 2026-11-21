@@ -4,8 +4,11 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import {
+  getRawDb,
+  resetDbForTests,
+} from "../../../src/modules/platform/infrastructure/persistence/sqlite/index.js";
 import { registerServer, removeServer } from "../../../src/modules/servers/index.js";
-import { getRawDb, resetDbForTests } from "../../../src/modules/shared/db/index.js";
 import {
   acquireManagedWorkspaceDispatch,
   associateManagedWorkspaceTask,

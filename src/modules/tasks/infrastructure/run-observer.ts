@@ -7,8 +7,7 @@
  * that writes `task_runs` rows directly.
  */
 import { and, eq, isNull, or } from "drizzle-orm";
-import { getDb, getInstanceId, withImmediateTx } from "../../shared/db/index.js";
-import { taskRuns } from "../../shared/db/schema.js";
+import { getDb, getInstanceId, taskRuns, withImmediateTx } from "../../platform/index.js";
 import { upsertUsageLedger } from "../../usage/index.js";
 import {
   abortAndDrainChecks,

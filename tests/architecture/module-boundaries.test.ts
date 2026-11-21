@@ -18,10 +18,17 @@ const REAL_ENV: BoundaryEnv = {
 describe("module boundaries (this repository)", () => {
   const analysis = analyzeModules(REAL_ENV);
 
-  it("discovers target modules automatically and skips legacy modules", () => {
-    const discovered = [...analysis.modules.keys()].sort();
-    expect(discovered).not.toContain("tools");
-    expect(discovered).not.toContain("shared");
+  it("discovers every target module of the finished layered architecture", () => {
+    expect([...analysis.modules.keys()].sort()).toEqual([
+      "platform",
+      "presentation",
+      "servers",
+      "tasks",
+      "tools",
+      "usage",
+      "verification",
+      "workspaces",
+    ]);
   });
 
   it("keeps domain/application free of frameworks and infrastructure/presentation imports", () => {

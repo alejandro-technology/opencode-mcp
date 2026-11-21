@@ -1,13 +1,16 @@
 import { and, eq } from "drizzle-orm";
-import { getDb, getInstanceId, isInstanceAlive, withImmediateTx } from "../../shared/db/index.js";
 import {
+  getDb,
+  getInstanceId,
+  isInstanceAlive,
   type TaskDispatchLeaseRow,
   type TaskRow,
   type TaskRunRow,
   taskDispatchLeases,
   taskRuns,
   tasks,
-} from "../../shared/db/schema.js";
+  withImmediateTx,
+} from "../../platform/index.js";
 import type { WorkspaceSnapshot } from "../../verification/index.js";
 import { insertWorkspaceBaselineRows, releaseWorkspace } from "../../verification/index.js";
 import type { TaskDispatchSnapshot, TaskRecord as TaskRecordModel } from "../domain/task.js";

@@ -1,8 +1,8 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { getMaxToolTimeoutMs } from "../platform/infrastructure/config.js";
-import { jsonError, jsonResult } from "../shared/mcp-result.js";
-import { taskQueryPorts, waitForTasks } from "../tasks/index.js";
+import { getMaxToolTimeoutMs, jsonError, jsonResult } from "../../../platform/index.js";
+import { waitForTasks } from "../../application/wait-for-tasks.js";
+import { taskQueryPorts } from "../../infrastructure/composition.js";
 
 const DEFAULT_TIMEOUT_MS = 120_000;
 const DEFAULT_POLL_INTERVAL_MS = 2_500;

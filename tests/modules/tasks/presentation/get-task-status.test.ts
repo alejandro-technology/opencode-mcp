@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetDbForTests } from "../../../../src/modules/shared/db/index.js";
+import { resetDbForTests } from "../../../../src/modules/platform/infrastructure/persistence/sqlite/index.js";
 import {
   registerTask,
   removeTask,
@@ -21,7 +21,7 @@ vi.mock("../../../../src/modules/tasks/application/derive-status.js", () => ({
 }));
 
 const { registerOpencodeGetTaskStatus } = await import(
-  "../../../../src/modules/tools/get_task_status.js"
+  "../../../../src/modules/tasks/presentation/mcp/get-task-status.js"
 );
 
 describe("opencode_get_task_status", () => {

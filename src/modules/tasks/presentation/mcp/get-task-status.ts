@@ -1,7 +1,8 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { jsonError, jsonResult } from "../shared/mcp-result.js";
-import { getTaskStatus, taskQueryPorts } from "../tasks/index.js";
+import { jsonError, jsonResult } from "../../../platform/index.js";
+import { getTaskStatus } from "../../application/get-task-status.js";
+import { taskQueryPorts } from "../../infrastructure/composition.js";
 
 /**
  * Presentation adapter for `opencode_get_task_status` (Fase 6B).

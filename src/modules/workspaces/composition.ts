@@ -2,11 +2,10 @@
  * Composition root of the workspaces module.
  *
  * The only place where application use cases are wired to concrete
- * infrastructure. It binds the task-registry functions as the
- * cleanup task port — that dependency stays out of the application layer. The
- * import resolves through the transitory `shared/task-registry` re-export
- * shim (the registry itself lives in `modules/tasks/infrastructure` since
- * Fase 6A): importing the tasks facade from here would create a
+ * infrastructure. It binds the cleanup task port through `bindCleanupTaskPort`
+ * — that dependency stays out of the application layer. The tasks composition
+ * (`modules/tasks/infrastructure/composition.ts`) performs the binding at
+ * import time: importing the tasks facade from here would create a
  * tasks<->workspaces module cycle, which the Fase 0 guardrail forbids.
  */
 import {
@@ -15,7 +14,6 @@ import {
   stopPermissionScope,
   unregisterPermissionSession,
 } from "../servers/index.js";
-import { getTask, releaseTaskDispatch, reserveTaskDispatch } from "../shared/task-registry.js";
 import {
   type CleanupWorkspaceInput,
   type CleanupWorkspaceOutcome,
@@ -23,7 +21,7 @@ import {
   removeWorkspace as removeWorkspaceUseCase,
 } from "./application/cleanup-workspace.js";
 import { createWorkspace as createWorkspaceUseCase } from "./application/create-workspace.js";
-import type { WorkspacePorts } from "./application/ports.js";
+import type { CleanupTaskRegistryPort, WorkspacePorts } from "./application/ports.js";
 import {
   acquireWorkspaceDispatch,
   associateWorkspaceTask,
@@ -56,20 +54,26 @@ const workspacePorts: WorkspacePorts = {
 };
 
 /**
- * Wired cleanup task port; exported for direct branch coverage in tests.
- *
- * The task-registry functions are dereferenced lazily: since Fase 6C the tasks
- * composition binds its workspace ports through this facade, so evaluation can
- * reach here while the tasks facade is still mid-cycle; live bindings are
- * resolved at call time instead of being captured eagerly.
+ * Bound cleanup task port; the tasks composition binds it at import time via
+ * `bindCleanupTaskPort` (see the module doc comment for the cycle rationale).
  */
-export const cleanupTaskRegistry = {
-  reserveDispatch: (taskId: string) => reserveTaskDispatch(taskId),
-  releaseDispatch: (taskId: string) => releaseTaskDispatch(taskId),
-  get: (taskId: string) => getTask(taskId),
+let cleanupTaskPort: CleanupTaskRegistryPort = undefined as unknown as CleanupTaskRegistryPort;
+
+export function bindCleanupTaskPort(port: CleanupTaskRegistryPort): void {
+  cleanupTaskPort = port;
+}
+
+/**
+ * Cleanup task port forwarded to the cleanup use case; exported for direct
+ * branch coverage in tests. Every call goes through the bound port so the
+ * live task-registry functions are resolved at call time.
+ */
+export const cleanupTaskRegistry: CleanupTaskRegistryPort = {
+  reserveDispatch: (taskId: string) => cleanupTaskPort.reserveDispatch(taskId),
+  releaseDispatch: (taskId: string) => cleanupTaskPort.releaseDispatch(taskId),
+  get: (taskId: string) => cleanupTaskPort.get(taskId),
   setWorkspace: (taskId: string, metadata: WorkspaceMetadata | undefined) => {
-    const task = getTask(taskId);
-    if (task && metadata) task.workspace = metadata;
+    cleanupTaskPort.setWorkspace(taskId, metadata);
   },
 };
 

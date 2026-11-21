@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { jsonError, jsonResult } from "../../../shared/mcp-result.js";
+import { jsonError, jsonResult } from "../../../platform/index.js";
 import { cancelTask } from "../../application/cancel-task.js";
 import type { CancelTaskInput } from "../../application/dispatch-ports.js";
 import { taskDispatchPorts } from "../../infrastructure/composition.js";

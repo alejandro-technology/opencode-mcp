@@ -55,7 +55,9 @@ const {
   stopRunObservers,
   stopServerObservers,
 } = await import("../../../../src/modules/tasks/application/run-observer.js");
-const { getRawDb } = await import("../../../../src/modules/shared/db/index.js");
+const { getRawDb } = await import(
+  "../../../../src/modules/platform/infrastructure/persistence/sqlite/index.js"
+);
 
 const ports = {
   store: {

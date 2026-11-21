@@ -14,8 +14,7 @@ import { homedir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import { eq } from "drizzle-orm";
-import { getDb, getInstanceId, getRawDb, withImmediateTx } from "../../shared/db/index.js";
-import * as schema from "../../shared/db/schema.js";
+import { getDb, getInstanceId, getRawDb, schema, withImmediateTx } from "../../platform/index.js";
 import type { GitWorkspacePort } from "../application/ports.js";
 import type {
   CreateGitWorkspaceOptions,

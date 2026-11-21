@@ -54,9 +54,3 @@ export interface TaskObservationGateway {
 export type ResolveTaskGateway = (
   taskId: string,
 ) => { sessionId: string; gateway: TaskObservationGateway } | undefined;
-
-/** Aggregate direct assistant-message metrics into a session/run usage report. */
-export type BuildExecutionUsage = (
-  entries: readonly TaskObservation[],
-  currentMessageID?: string | null,
-) => import("../../usage/domain/usage.js").ExecutionUsageReport;

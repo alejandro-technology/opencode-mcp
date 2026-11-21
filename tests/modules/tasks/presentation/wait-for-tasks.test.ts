@@ -13,7 +13,7 @@ vi.mock("../../../../src/modules/tasks/application/derive-status.js", () => ({
 }));
 
 const { registerOpencodeWaitForTask } = await import(
-  "../../../../src/modules/tools/wait_for_task.js"
+  "../../../../src/modules/tasks/presentation/mcp/wait-for-task.js"
 );
 
 describe("opencode_wait_for_task", () => {

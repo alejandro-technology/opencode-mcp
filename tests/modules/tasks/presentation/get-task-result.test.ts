@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetDbForTests } from "../../../../src/modules/shared/db/index.js";
+import { resetDbForTests } from "../../../../src/modules/platform/infrastructure/persistence/sqlite/index.js";
 import {
   CANCELLED_TASK_MESSAGE,
   EMPTY_TURN_MESSAGE,
@@ -27,7 +27,7 @@ vi.mock("../../../../src/modules/tasks/infrastructure/gateway.js", () => ({
 }));
 
 const { registerOpencodeGetTaskResult } = await import(
-  "../../../../src/modules/tools/get_task_result.js"
+  "../../../../src/modules/tasks/presentation/mcp/get-task-result.js"
 );
 
 describe("opencode_get_task_result", () => {

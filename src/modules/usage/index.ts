@@ -1,9 +1,9 @@
 /**
  * Public surface and composition root of the usage module.
  *
- * Legacy consumers (instructions, list_agents) import from here; the single
- * ports instance below is the only place where infrastructure implementations
- * are wired into the application use case.
+ * Consumers (the shared MCP instructions, list_agents) import from here; the
+ * single ports instance below is the only place where infrastructure
+ * implementations are wired into the application use case.
  */
 import {
   getUsageLimits as obtainUsageLimits,

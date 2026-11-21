@@ -3,23 +3,31 @@ import {
   registerOpencodeListAgents,
   registerOpencodeListServers,
   registerOpencodeStartServer,
+  registerOpencodeStopServer,
+  stopTrackedServer,
 } from "../servers/index.js";
-// Task command presentations (Fase 6C) live in the tasks module now.
 import {
   registerOpencodeCancelTask,
   registerOpencodeContinueTask,
+  registerOpencodeGetTaskResult,
+  registerOpencodeGetTaskStatus,
   registerOpencodeStartTask,
+  registerOpencodeWaitForTask,
+  stopServerObservers,
 } from "../tasks/index.js";
 import { cleanupWorkspace, registerOpencodeCleanupWorkspace } from "../workspaces/index.js";
-// Tools
-import { registerOpencodeGetTaskResult } from "./get_task_result.js";
-import { registerOpencodeGetTaskStatus } from "./get_task_status.js";
-import { registerOpencodeStopServer } from "./stop_server.js";
-import { registerOpencodeWaitForTask } from "./wait_for_task.js";
 
+/**
+ * Pure tool registry (Fase 7): declares every `opencode_*` tool in a fixed
+ * order by delegating to each module's MCP presentation. The only wiring here
+ * is the stop-server observer drain, injected from the tasks facade — the
+ * servers module cannot import it without a servers<->tasks cycle.
+ */
 export function registerTools(server: McpServer) {
   registerOpencodeStartServer(server);
-  registerOpencodeStopServer(server);
+  registerOpencodeStopServer(server, (serverId) =>
+    stopTrackedServer(serverId, { stopServer: stopServerObservers }),
+  );
   registerOpencodeListAgents(server);
   registerOpencodeListServers(server);
   registerOpencodeStartTask(server);

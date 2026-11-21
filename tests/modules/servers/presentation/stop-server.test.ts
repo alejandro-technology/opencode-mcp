@@ -5,16 +5,26 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getServer,
   killAllServers,
+  registerOpencodeStopServer,
   registerServer,
+  type StopServerFn,
+  stopTrackedServer,
 } from "../../../../src/modules/servers/index.js";
-import { registerTask, removeTask } from "../../../../src/modules/tasks/index.js";
-import { registerOpencodeStopServer } from "../../../../src/modules/tools/stop_server.js";
+import {
+  registerTask,
+  removeTask,
+  stopServerObservers,
+} from "../../../../src/modules/tasks/index.js";
 import {
   releaseWorkspace,
   reserveWorkspace,
   runCheck,
 } from "../../../../src/modules/verification/index.js";
 import { createFakeMcpServer } from "../../../../src/test-utils/fake-mcp-server.js";
+
+/** The drain the tool registry wiring supplies (tasks facade stopServerObservers). */
+const stopWithObservers: StopServerFn = (serverId) =>
+  stopTrackedServer(serverId, { stopServer: stopServerObservers });
 
 describe("opencode_stop_server", () => {
   beforeEach(() => {
@@ -23,7 +33,7 @@ describe("opencode_stop_server", () => {
 
   it("returns not_found for an unknown server", async () => {
     const fake = createFakeMcpServer();
-    registerOpencodeStopServer(fake.server);
+    registerOpencodeStopServer(fake.server, stopWithObservers);
     const handler = fake.getHandler();
 
     const result = await handler({ server_id: "missing" });
@@ -48,7 +58,7 @@ describe("opencode_stop_server", () => {
     const close = vi.fn();
     registerServer({ serverId: "srv-1", baseUrl: "http://127.0.0.1:4096", close });
     const fake = createFakeMcpServer();
-    registerOpencodeStopServer(fake.server);
+    registerOpencodeStopServer(fake.server, stopWithObservers);
     const handler = fake.getHandler();
 
     const result = await handler({ server_id: "srv-1" });
@@ -62,26 +72,20 @@ describe("opencode_stop_server", () => {
 
   it("does not close or unregister a server when a check process has not drained", async () => {
     const stopObservers = vi.fn().mockResolvedValue(false);
-    vi.resetModules();
-    vi.doMock("../../../../src/modules/shared/run-observer.js", () => ({
-      stopServerObservers: stopObservers,
-    }));
-    const registry = await import("../../../../src/modules/servers/index.js");
-    const tool = await import("../../../../src/modules/tools/stop_server.js");
+    const stop: StopServerFn = (serverId) =>
+      stopTrackedServer(serverId, { stopServer: stopObservers });
     const close = vi.fn();
-    registry.registerServer({ serverId: "stuck-check", baseUrl: "http://localhost", close });
+    registerServer({ serverId: "stuck-check", baseUrl: "http://localhost", close });
     const fake = createFakeMcpServer();
-    tool.registerOpencodeStopServer(fake.server);
+    registerOpencodeStopServer(fake.server, stop);
     const payload = JSON.parse(
       (await fake.getHandler()({ server_id: "stuck-check" })).content[0].text,
     );
     expect(payload.status).toBe("cleanup_pending");
     expect(close).not.toHaveBeenCalled();
-    expect(registry.getServer("stuck-check")).toBeDefined();
+    expect(getServer("stuck-check")).toBeDefined();
     expect(stopObservers).toHaveBeenCalledWith("stuck-check");
-    registry.killAllServers();
-    vi.doUnmock("../../../../src/modules/shared/run-observer.js");
-    vi.resetModules();
+    killAllServers();
   });
 
   it("awaits a SIGTERM-resistant check before closing a server or releasing its workspace", async () => {
@@ -125,7 +129,7 @@ describe("opencode_stop_server", () => {
     });
     registerServer({ serverId: "srv-check", baseUrl: "http://127.0.0.1:4096", directory, close });
     const fake = createFakeMcpServer();
-    registerOpencodeStopServer(fake.server);
+    registerOpencodeStopServer(fake.server, stopWithObservers);
 
     const result = await fake.getHandler()({ server_id: "srv-check" });
     const checkResult = await observedRun;

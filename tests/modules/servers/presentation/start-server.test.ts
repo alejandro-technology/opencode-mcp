@@ -1,7 +1,10 @@
 import { realpath } from "node:fs/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getDb, resetDbForTests } from "../../../../src/modules/shared/db/index.js";
-import { servers as serversTable } from "../../../../src/modules/shared/db/schema.js";
+import {
+  getDb,
+  resetDbForTests,
+} from "../../../../src/modules/platform/infrastructure/persistence/sqlite/index.js";
+import { servers as serversTable } from "../../../../src/modules/platform/infrastructure/persistence/sqlite/schema.js";
 import { createFakeMcpServer } from "../../../../src/test-utils/fake-mcp-server.js";
 
 const createOpencodeServerMock = vi.fn();

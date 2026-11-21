@@ -20,21 +20,21 @@ vi.mock("@modelcontextprotocol/sdk/server/stdio.js", () => ({
     return {};
   }),
 }));
-vi.mock("../src/modules/shared/db/index.js", () => ({
+vi.mock("../src/modules/platform/index.js", () => ({
   startInstanceHeartbeat: startInstanceHeartbeatMock,
   markInstanceStopped: markInstanceStoppedMock,
 }));
 vi.mock("../src/modules/servers/index.js", () => ({
   killAllServers: killAllServersMock,
 }));
-vi.mock("../src/modules/shared/run-observer.js", () => ({
+vi.mock("../src/modules/tasks/index.js", () => ({
   stopRunObservers: stopRunObserversMock,
 }));
 vi.mock("../src/modules/tools/index.js", () => ({
   registerTools: registerToolsMock,
 }));
 // Instructions hit the network on a cold cache; the entrypoint only needs a string.
-vi.mock("../src/modules/shared/instructions.js", () => ({
+vi.mock("../src/modules/presentation/mcp/instructions.js", () => ({
   createDelegateTaskInstructions: vi.fn().mockResolvedValue("instructions"),
 }));
 

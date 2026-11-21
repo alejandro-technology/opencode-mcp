@@ -2,7 +2,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { getRawDb, resetDbForTests } from "../../../../src/modules/shared/db/index.js";
+import {
+  getRawDb,
+  resetDbForTests,
+} from "../../../../src/modules/platform/infrastructure/persistence/sqlite/index.js";
 import type { UsageBreakdown } from "../../../../src/modules/usage/domain/usage.js";
 import {
   getRollingUsageSummary,

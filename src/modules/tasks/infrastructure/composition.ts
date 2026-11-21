@@ -9,6 +9,7 @@ import { captureWorkspace, releaseWorkspace, reserveWorkspace } from "../../veri
 import {
   acquireManagedWorkspaceDispatch,
   associateManagedWorkspaceTask,
+  bindCleanupTaskPort,
   createManagedWorkspace,
   registerManagedWorkspaceSession,
   sharedWorkspaceMetadata,
@@ -58,6 +59,24 @@ export const taskRepository: TaskRepository = {
   rollbackRun: rollbackTaskRun,
   remove: removeTask,
 };
+
+/**
+ * Bind the cleanup task port consumed by the workspaces module.
+ *
+ * The binding lives here — not in the workspaces composition — because
+ * importing the tasks facade from there would create a tasks<->workspaces
+ * module cycle, which the Fase 0 guardrail forbids. Module evaluation order
+ * guarantees the port is bound before any cleanup use case runs.
+ */
+bindCleanupTaskPort({
+  reserveDispatch: reserveTaskDispatch,
+  releaseDispatch: releaseTaskDispatch,
+  get: getTask,
+  setWorkspace: (taskId, metadata) => {
+    const task = getTask(taskId);
+    if (task && metadata) task.workspace = metadata;
+  },
+});
 
 /** Ports bound for the query use cases; presentation adapters pass these. */
 export const taskQueryPorts: GetTaskStatusPorts & GetTaskResultPorts & WaitForTasksPorts = {

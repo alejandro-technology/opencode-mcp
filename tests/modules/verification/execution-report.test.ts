@@ -6,7 +6,7 @@ import { createServer, type Server } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getRawDb } from "../../../src/modules/shared/db/index.js";
+import { getRawDb } from "../../../src/modules/platform/infrastructure/persistence/sqlite/index.js";
 import {
   abortAndDrainChecks,
   captureReport,

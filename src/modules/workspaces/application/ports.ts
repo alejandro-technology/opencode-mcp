@@ -78,7 +78,7 @@ export interface WorkspacePermissionsPort {
   stopScope(serverId: string, executionDirectory: string): void;
 }
 
-/** Port: legacy task registry seam for cleanup validations. */
+/** Port: task registry seam for cleanup validations, bound via bindCleanupTaskPort. */
 export interface CleanupTaskRegistryPort {
   reserveDispatch(taskId: string): boolean;
   releaseDispatch(taskId: string): void;

@@ -3,14 +3,17 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  getDb,
+  resetDbForTests,
+} from "../../../../src/modules/platform/infrastructure/persistence/sqlite/index.js";
+import { servers as serversTable } from "../../../../src/modules/platform/infrastructure/persistence/sqlite/schema.js";
+import {
   getServer,
   killAllServers,
   type OpencodeServerInstance,
   registerServer,
   removeServer,
 } from "../../../../src/modules/servers/infrastructure/server-registry.js";
-import { getDb, resetDbForTests } from "../../../../src/modules/shared/db/index.js";
-import { servers as serversTable } from "../../../../src/modules/shared/db/schema.js";
 
 function makeInstance(overrides: Partial<OpencodeServerInstance> = {}): OpencodeServerInstance {
   return {

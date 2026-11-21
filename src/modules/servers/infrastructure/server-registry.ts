@@ -3,9 +3,11 @@ import {
   getDb,
   getInstanceId,
   resolveAdapterVersion,
+  servers as serversTable,
+  taskRuns,
+  tasks as tasksTable,
   withImmediateTx,
-} from "../../shared/db/index.js";
-import { servers as serversTable, taskRuns, tasks as tasksTable } from "../../shared/db/schema.js";
+} from "../../platform/index.js";
 import type {
   RunRecordLite,
   ServerInstance,

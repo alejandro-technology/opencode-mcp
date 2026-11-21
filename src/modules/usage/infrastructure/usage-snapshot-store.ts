@@ -2,8 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { getDb } from "../../shared/db/index.js";
-import { quotaSnapshots } from "../../shared/db/schema.js";
+import { getDb, quotaSnapshots } from "../../platform/index.js";
 import type { UsageSnapshotStore } from "../application/usage-limits.js";
 import type { UsageLimits } from "../domain/quota.js";
 

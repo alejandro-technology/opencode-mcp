@@ -137,6 +137,7 @@ describe("opencode_start_task", () => {
       acquireManagedWorkspaceDispatch: () => undefined,
       registerManagedWorkspaceSession: () => true,
       associateManagedWorkspaceTask: vi.fn(),
+      bindCleanupTaskPort: () => {},
       sharedWorkspaceMetadata: () => workspace,
     }));
     vi.resetModules();
@@ -168,6 +169,7 @@ describe("opencode_start_task", () => {
       acquireManagedWorkspaceDispatch: () => () => {},
       registerManagedWorkspaceSession: () => false,
       associateManagedWorkspaceTask: vi.fn(),
+      bindCleanupTaskPort: () => {},
       sharedWorkspaceMetadata: () => workspace,
     }));
     vi.doMock("@opencode-ai/sdk", () => ({
@@ -204,6 +206,7 @@ describe("opencode_start_task", () => {
       acquireManagedWorkspaceDispatch: () => () => {},
       registerManagedWorkspaceSession: () => true,
       associateManagedWorkspaceTask: vi.fn(),
+      bindCleanupTaskPort: () => {},
       sharedWorkspaceMetadata: () => ({
         ...workspace,
         workspace_id: undefined,
@@ -248,6 +251,7 @@ describe("opencode_start_task", () => {
       acquireManagedWorkspaceDispatch: () => () => {},
       registerManagedWorkspaceSession: () => true,
       associateManagedWorkspaceTask: vi.fn(),
+      bindCleanupTaskPort: () => {},
       sharedWorkspaceMetadata: () => workspace,
     }));
     vi.doMock("@opencode-ai/sdk", () => ({
@@ -298,6 +302,7 @@ describe("opencode_start_task", () => {
       acquireManagedWorkspaceDispatch: () => () => {},
       registerManagedWorkspaceSession: () => true,
       associateManagedWorkspaceTask: vi.fn(),
+      bindCleanupTaskPort: () => {},
       sharedWorkspaceMetadata: () => workspace,
     }));
     vi.doMock("@opencode-ai/sdk", () => ({
@@ -425,6 +430,7 @@ describe("opencode_start_task", () => {
       acquireManagedWorkspaceDispatch: () => () => {},
       registerManagedWorkspaceSession: () => true,
       associateManagedWorkspaceTask: vi.fn(),
+      bindCleanupTaskPort: () => {},
       sharedWorkspaceMetadata: () => workspace,
     });
 
@@ -1366,7 +1372,9 @@ describe("opencode_start_task", () => {
       expect(JSON.parse(afterRemoval.content[0].text).status).toBe("workspace_removed");
       registry.removeServer("worktree-server");
 
-      const resultModule = await import("../../../../src/modules/tools/get_task_result.js");
+      const resultModule = await import(
+        "../../../../src/modules/tasks/presentation/mcp/get-task-result.js"
+      );
       const getter = createFakeMcpServer();
       resultModule.registerOpencodeGetTaskResult(getter.server);
       const cached = await getter.getHandler()({ task_id: task.taskId, run_id: firstRun.run_id });
@@ -1375,12 +1383,16 @@ describe("opencode_start_task", () => {
         usage: { snapshot_kind: "run_finalization" },
         workspace: { state: "removed", workspace_id: data.workspace_id },
       });
-      const statusModule = await import("../../../../src/modules/tools/get_task_status.js");
+      const statusModule = await import(
+        "../../../../src/modules/tasks/presentation/mcp/get-task-status.js"
+      );
       const statusServer = createFakeMcpServer();
       statusModule.registerOpencodeGetTaskStatus(statusServer.server);
       const cachedStatus = await statusServer.getHandler()({ task_id: task.taskId });
       expect(JSON.parse(cachedStatus.content[0].text).workspace.state).toBe("removed");
-      const waitModule = await import("../../../../src/modules/tools/wait_for_task.js");
+      const waitModule = await import(
+        "../../../../src/modules/tasks/presentation/mcp/wait-for-task.js"
+      );
       const waitServer = createFakeMcpServer();
       waitModule.registerOpencodeWaitForTask(waitServer.server);
       const waited = await waitServer.getHandler()({ task_ids: [task.taskId], until: "report" });

@@ -1,5 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { jsonResult } from "../../../shared/mcp-result.js";
+import { jsonResult } from "../../../platform/index.js";
 import { listServers } from "../../composition.js";
 
 export function registerOpencodeListServers(server: McpServer) {

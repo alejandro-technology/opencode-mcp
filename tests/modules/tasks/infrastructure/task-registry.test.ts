@@ -2,7 +2,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { getRawDb, resetDbForTests } from "../../../../src/modules/shared/db/index.js";
+import {
+  getRawDb,
+  resetDbForTests,
+} from "../../../../src/modules/platform/infrastructure/persistence/sqlite/index.js";
 import {
   acceptTaskRun,
   allTasks,

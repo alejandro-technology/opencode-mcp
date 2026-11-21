@@ -124,11 +124,11 @@ describe("discoverModules", () => {
     fx.write("modules/tasks/index.ts", "export {};");
     fx.write("modules/tasks/helpers/deep.ts", "export {};");
     fx.write("modules/servers/infrastructure/client.ts", "export {};");
-    fx.write("modules/tools/legacy.ts", "export {};");
-    fx.write("modules/shared/legacy.ts", "export {};");
+    fx.write("modules/tools/index.ts", "export {};");
+    fx.write("modules/platform/index.ts", "export {};");
     fx.write("modules/notes.txt", "not typescript");
     const modules = discoverModules(fx.env);
-    expect([...modules.keys()].sort()).toEqual(["servers", "tasks"]);
+    expect([...modules.keys()].sort()).toEqual(["platform", "servers", "tasks", "tools"]);
     expect(modules.get("tasks")).toEqual([
       join(fx.env.modulesDir, "tasks/domain/pure.ts"),
       join(fx.env.modulesDir, "tasks/helpers/deep.ts"),
@@ -139,16 +139,15 @@ describe("discoverModules", () => {
     ]);
   });
 
-  it("ignores legacy modules and directories without TypeScript files", () => {
+  it("ignores directories without TypeScript files", () => {
     const fx = createFixtureRoot();
-    fx.write("modules/tools/x.ts", "export {};");
-    fx.write("modules/shared/y.ts", "export {};");
+    fx.write("modules/notes/readme.md", "no typescript here");
     expect([...discoverModules(fx.env).keys()]).toEqual([]);
   });
 });
 
 describe("classifyTarget", () => {
-  it("classifies module layers, module roots, legacy and outside paths", () => {
+  it("classifies module layers, module roots and outside paths", () => {
     const fx = createFixtureRoot();
     fx.write("modules/tasks/domain/x.ts", "");
     fx.write("modules/tasks/index.ts", "");
@@ -166,8 +165,9 @@ describe("classifyTarget", () => {
       layer: null,
     });
     expect(classifyTarget(join(modulesDir, "shared/y.ts"), fx.env)).toEqual({
-      kind: "legacy",
+      kind: "module",
       module: "shared",
+      layer: null,
     });
     expect(classifyTarget(join(fx.root, "outside/z.ts"), fx.env)).toEqual({ kind: "outside" });
   });
@@ -283,18 +283,8 @@ describe("checkImport", () => {
     ).toEqual(["cross-module-only-public-contracts"]);
   });
 
-  it("exempts legacy and outside targets", () => {
+  it("exempts outside targets", () => {
     const domainFile = join(fx.env.modulesDir, "tasks/domain/x.ts");
-    expect(
-      checkImport(
-        domainFile,
-        "tasks",
-        "domain",
-        "../../shared/db.js",
-        { kind: "legacy", module: "shared" },
-        fx.env,
-      ),
-    ).toEqual([]);
     expect(
       checkImport(domainFile, "tasks", "domain", "../../index.js", { kind: "outside" }, fx.env),
     ).toEqual([]);
@@ -313,6 +303,44 @@ describe("findCycles", () => {
       ["b", new Set(["c"])],
     ]);
     expect(findCycles(dag)).toEqual([]);
+  });
+
+  it("does not report a type-only back-reference from the shared kernel", () => {
+    const fx = createFixtureRoot();
+    fx.write(
+      "modules/platform/domain/payload.ts",
+      'import type { Contract } from "../../tasks/domain/contract.js";\nexport type Row = { report: Contract | null };\n',
+    );
+    fx.write("modules/tasks/domain/contract.ts", "export type Contract = boolean;\n");
+    fx.write(
+      "modules/tasks/infrastructure/store.ts",
+      'import { getDb } from "../../platform/index.js";\nexport const store = getDb;\n',
+    );
+    fx.write(
+      "modules/platform/index.ts",
+      'export { getDb } from "./infrastructure/persistence/sqlite/db.js";\n',
+    );
+    fx.write(
+      "modules/platform/infrastructure/persistence/sqlite/db.ts",
+      "export const getDb = 1;\n",
+    );
+    const analysis = analyzeModules(fx.env);
+    expect(analysis.cycles).toEqual([]);
+    expect([...analysis.modules.keys()].sort()).toEqual(["platform", "tasks"]);
+  });
+
+  it("still detects cycles between regular modules", () => {
+    const fx = createFixtureRoot();
+    fx.write(
+      "modules/alpha/domain/x.ts",
+      'import type { y } from "../../beta/domain/y.js";\nexport const x = y;\n',
+    );
+    fx.write(
+      "modules/beta/domain/y.ts",
+      'import type { x } from "../../alpha/domain/x.js";\nexport const y = x;\n',
+    );
+    const analysis = analyzeModules(fx.env);
+    expect(analysis.cycles).toEqual([["alpha", "beta"]]);
   });
 });
 

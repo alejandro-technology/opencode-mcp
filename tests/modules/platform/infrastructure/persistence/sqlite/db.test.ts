@@ -29,8 +29,8 @@ import {
   startInstanceHeartbeat,
   updateInstanceHeartbeat,
   withImmediateTx,
-} from "../../../src/modules/shared/db/index.js";
-import * as schema from "../../../src/modules/shared/db/schema.js";
+} from "../../../../../../src/modules/platform/infrastructure/persistence/sqlite/index.js";
+import * as schema from "../../../../../../src/modules/platform/infrastructure/persistence/sqlite/schema.js";
 
 const EXPECTED_TABLES = [
   "mcp_instances",
@@ -49,7 +49,9 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 
 const repoVersion = () =>
   (
-    JSON.parse(readFileSync(new URL("../../../package.json", import.meta.url), "utf8")) as {
+    JSON.parse(
+      readFileSync(new URL("../../../../../../package.json", import.meta.url), "utf8"),
+    ) as {
       version: string;
     }
   ).version;

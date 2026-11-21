@@ -1,4 +1,4 @@
-import { getRawDb } from "../../shared/db/index.js";
+import { getRawDb } from "../../platform/index.js";
 import type { WorkspaceSnapshot } from "../domain/execution-report.js";
 
 const INSERT_BASELINE_SQL =

@@ -2,9 +2,9 @@
  * Composition root of the servers module.
  *
  * The only place where application use cases are wired to concrete
- * infrastructure. It deliberately imports no legacy `shared/` or `tools/`
- * module: StopServer's run-observer dependency is injected by its legacy
- * adapter until the run-observer leaves `shared/` (Fase 6/7).
+ * infrastructure. It imports no other module's internals: StopServer's
+ * run-observer dependency is injected by its caller (the tool registry
+ * wiring) because a servers->tasks import would close a module cycle.
  */
 import { randomUUID } from "node:crypto";
 import type { Config } from "@opencode-ai/sdk";
@@ -100,7 +100,7 @@ export function listAgents(input: ListAgentsInput): Promise<ListAgentsOutcome> {
 /**
  * Run the stop use case with the caller-provided observer drain.
  *
- * The legacy adapter in `modules/tools/stop_server.ts` supplies
+ * The tool registry wiring (`modules/tools/index.ts`) supplies
  * `stopServerObservers`; keeping it out of this file is what avoids the
  * servers/index → run-observer → opencode-client → servers/index cycle.
  */

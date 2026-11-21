@@ -1,8 +1,8 @@
 /**
  * Public surface and composition root of the verification module.
  *
- * Legacy consumers (tools, task-registry, run-observer) import from here. The
- * single ports instance below is the only place where infrastructure
+ * Consumers (tasks task-registry/run-observer) import from here. The single
+ * ports instance below is the only place where infrastructure
  * implementations are wired into the application use case.
  */
 import {

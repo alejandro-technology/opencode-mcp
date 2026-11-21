@@ -3,7 +3,7 @@ import { mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetDbForTests } from "../../../../src/modules/shared/db/index.js";
+import { resetDbForTests } from "../../../../src/modules/platform/infrastructure/persistence/sqlite/index.js";
 import { upsertUsageLedger } from "../../../../src/modules/usage/infrastructure/usage-ledger.js";
 import { createFakeMcpServer } from "../../../../src/test-utils/fake-mcp-server.js";
 

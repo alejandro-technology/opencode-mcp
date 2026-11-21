@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createDelegateTaskInstructions } from "../../../src/modules/shared/instructions.js";
-import type { UsageLimits } from "../../../src/modules/usage/domain/quota.js";
+import { createDelegateTaskInstructions } from "../../../../src/modules/presentation/mcp/instructions.js";
+import type { UsageLimits } from "../../../../src/modules/usage/domain/quota.js";
 
 const { getUsageLimitsMock } = vi.hoisted(() => ({
   getUsageLimitsMock: vi.fn<() => Promise<UsageLimits | null>>(),
 }));
 
-vi.mock("../../../src/modules/usage/index.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../../src/modules/usage/index.js")>();
+vi.mock("../../../../src/modules/usage/index.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../src/modules/usage/index.js")>();
   return { ...actual, getUsageLimits: getUsageLimitsMock };
 });
 

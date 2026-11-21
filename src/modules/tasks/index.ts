@@ -1,12 +1,11 @@
 /**
  * Public surface of the tasks module.
  *
- * Legacy consumers (src/index, modules/tools, modules/shared) import from this
- * facade rather than reaching into infrastructure, per the module-bound
- * guardrail. The single instances — the task hot-cache Map, the dispatch
- * leases, the run observers — live in exactly one infrastructure module; the
- * composition root (`infrastructure/composition.ts`) binds the application
- * ports to them.
+ * Consumers (src/index, the tool registry) import from this facade rather than
+ * reaching into infrastructure, per the module-boundary guardrail. The single
+ * instances — the task hot-cache Map, the dispatch leases, the run observers —
+ * live in exactly one infrastructure module; the composition root
+ * (`infrastructure/composition.ts`) binds the application ports to them.
  */
 
 export { cancelTask } from "./application/cancel-task.js";
@@ -115,4 +114,7 @@ export {
 } from "./infrastructure/task-registry.js";
 export { registerOpencodeCancelTask } from "./presentation/mcp/cancel-task.js";
 export { registerOpencodeContinueTask } from "./presentation/mcp/continue-task.js";
+export { registerOpencodeGetTaskResult } from "./presentation/mcp/get-task-result.js";
+export { registerOpencodeGetTaskStatus } from "./presentation/mcp/get-task-status.js";
 export { registerOpencodeStartTask } from "./presentation/mcp/start-task.js";
+export { registerOpencodeWaitForTask } from "./presentation/mcp/wait-for-task.js";

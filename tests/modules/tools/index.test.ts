@@ -23,4 +23,30 @@ describe("registerTools", () => {
       "opencode_cleanup_workspace",
     ]);
   });
+
+  it("wires the stop tool with the tasks-module observer drain", async () => {
+    const fake = createFakeMcpServer();
+    registerTools(fake.server);
+
+    const stopCall = fake.registerTool.mock.calls.find(
+      (call) => call[0] === "opencode_stop_server",
+    );
+    if (!stopCall) throw new Error("opencode_stop_server was not registered");
+    const result = await (stopCall[2] as (args: unknown) => unknown)({ server_id: "missing" });
+
+    expect(result).toEqual({
+      isError: true,
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({
+            server_id: "missing",
+            status: "not_found",
+            message:
+              "server_id is not registered in this MCP process; only ids returned by opencode_start_server can be stopped here",
+          }),
+        },
+      ],
+    });
+  });
 });

@@ -7,7 +7,7 @@ import { dirname, join, relative, resolve } from "node:path";
  * burden; it is parameterized by a BoundaryEnv so tests can point it at
  * temporary fixture trees outside src instead of the real repository.
  *
- * Rules enforced on new layered modules (any non-legacy dir under modulesDir):
+ * Rules enforced on every module (any directory under modulesDir):
  * - isolated-layers-no-frameworks: domain/application must not import the
  *   MCP SDK, the OpenCode SDK, Drizzle, better-sqlite3 or Zod.
  * - isolated-layers-no-infra-presentation: domain/application must not import
@@ -16,16 +16,24 @@ import { dirname, join, relative, resolve } from "node:path";
  *   only hit its domain/application contracts or its root facade (layer null),
  *   never its infrastructure/presentation.
  * - cycles: the target-module import graph (type-only imports included) must
- *   stay acyclic.
+ *   stay acyclic, with one exception: the shared-kernel platform module is
+ *   ignored as a cycle SOURCE. Platform's schema row types reference other
+ *   modules' domain contracts via `import type` only (JSON column payloads),
+ *   while those modules import platform's facade at runtime — a type-only
+ *   back-reference cannot form a runtime cycle, so platform edges out are
+ *   exempt while every other module still plays by the full rule.
  *
- * Imports into legacy modules/tools and modules/shared are exempt while those
- * areas are being extracted.
+ * Since Fase 7 there is no legacy exemption: every module under modulesDir
+ * (platform, presentation, servers, tasks, tools, usage, verification,
+ * workspaces) is a target module and plays by the same rules.
  */
 
 export const LAYERS = ["domain", "application", "infrastructure", "presentation"] as const;
 export type Layer = (typeof LAYERS)[number];
 
-export const LEGACY_MODULES = new Set(["tools", "shared"]);
+/** Shared-kernel modules whose outbound edges are exempt from cycle detection. */
+export const SHARED_KERNEL_MODULES = new Set(["platform"]);
+
 export const ISOLATED_LAYERS: readonly Layer[] = ["domain", "application"];
 export const BANNED_FRAMEWORKS = [
   "@modelcontextprotocol",
@@ -42,7 +50,6 @@ export type Violation = { rule: string; file: string; spec: string; detail: stri
 export type Target =
   | { kind: "external" }
   | { kind: "outside" }
-  | { kind: "legacy"; module: string }
   | { kind: "module"; module: string; layer: Layer | null };
 
 export type BoundaryAnalysis = {
@@ -313,7 +320,6 @@ function splitFromModulesDir(
 export function classifyTarget(resolved: string, env: BoundaryEnv): Target {
   const split = splitFromModulesDir(resolved, env);
   if (split === null) return { kind: "outside" };
-  if (LEGACY_MODULES.has(split.module)) return { kind: "legacy", module: split.module };
   return {
     kind: "module",
     module: split.module,
@@ -381,12 +387,12 @@ function listTsFiles(dir: string): string[] {
   return found;
 }
 
-/** Discover target modules: every non-legacy directory under modulesDir holding .ts files (root files included). */
+/** Discover target modules: every directory under modulesDir holding .ts files (root files included). */
 export function discoverModules(env: BoundaryEnv): Map<string, string[]> {
   const modules = new Map<string, string[]>();
   if (!existsSync(env.modulesDir)) return modules;
   for (const entry of readdirSync(env.modulesDir, { withFileTypes: true })) {
-    if (!entry.isDirectory() || LEGACY_MODULES.has(entry.name)) continue;
+    if (!entry.isDirectory()) continue;
     const files = listTsFiles(join(env.modulesDir, entry.name));
     if (files.length > 0) modules.set(entry.name, files.sort());
   }
@@ -457,7 +463,11 @@ export function analyzeModules(env: BoundaryEnv): BoundaryAnalysis {
         const target =
           resolved === null ? { kind: "external" as const } : classifyTarget(resolved, env);
         violations.push(...checkImport(file, module, fromLayer, spec, target, env));
-        if (target.kind === "module" && target.module !== module) {
+        if (
+          target.kind === "module" &&
+          target.module !== module &&
+          !SHARED_KERNEL_MODULES.has(module)
+        ) {
           const targets = adjacency.get(module) ?? new Set<string>();
           targets.add(target.module);
           adjacency.set(module, targets);

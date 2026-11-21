@@ -1,12 +1,16 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { registerOpencodeListServers } from "../../../../src/modules/servers/index.js";
-import { getDb, getInstanceId, resetDbForTests } from "../../../../src/modules/shared/db/index.js";
+import {
+  getDb,
+  getInstanceId,
+  resetDbForTests,
+} from "../../../../src/modules/platform/infrastructure/persistence/sqlite/index.js";
 import {
   servers as serversTable,
   taskRuns,
   tasks,
-} from "../../../../src/modules/shared/db/schema.js";
+} from "../../../../src/modules/platform/infrastructure/persistence/sqlite/schema.js";
+import { registerOpencodeListServers } from "../../../../src/modules/servers/index.js";
 import { createFakeMcpServer } from "../../../../src/test-utils/fake-mcp-server.js";
 
 describe("opencode_list_servers", () => {

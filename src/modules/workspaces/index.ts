@@ -1,16 +1,17 @@
 /**
  * Public surface of the workspaces module.
  *
- * Legacy consumers (src/index, modules/tools, modules/shared) import from
- * this facade rather than reaching into infrastructure, per the module-bound
- * guardrail. The single instances — the Git handles Map, the workspace
- * records Map — each live in exactly one infrastructure module; the wired use
- * cases live in `./composition.ts` (re-exported here), and the MCP
- * presentation is registered here without pulling legacy `shared/` code in.
+ * Consumers (src/index, the tool registry) import from this facade rather
+ * than reaching into infrastructure, per the module-bound guardrail. The
+ * single instances — the Git handles Map, the workspace records Map — each
+ * live in exactly one infrastructure module; the wired use cases live in
+ * `./composition.ts` (re-exported here), and the MCP presentation is
+ * registered here.
  */
 export {
   acquireManagedWorkspaceDispatch,
   associateManagedWorkspaceTask,
+  bindCleanupTaskPort,
   type CleanupWorkspaceInput,
   type CleanupWorkspaceOutcome,
   cleanupWorkspace,

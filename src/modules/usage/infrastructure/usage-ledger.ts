@@ -1,6 +1,5 @@
 import { gte } from "drizzle-orm";
-import { getDb } from "../../shared/db/index.js";
-import { type UsageLedgerRow, usageLedger } from "../../shared/db/schema.js";
+import { getDb, type UsageLedgerRow, usageLedger } from "../../platform/index.js";
 import { aggregateMetric } from "../domain/metric.js";
 import type { UsageBreakdown, UsageMetric } from "../domain/usage.js";
 

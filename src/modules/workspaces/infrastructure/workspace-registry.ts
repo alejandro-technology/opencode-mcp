@@ -5,8 +5,7 @@
  * state machine (BEGIN IMMEDIATE, state 'active' -> 'cleaning' -> 'removed').
  */
 import { eq } from "drizzle-orm";
-import { getDb, getRawDb, withImmediateTx } from "../../shared/db/index.js";
-import * as schema from "../../shared/db/schema.js";
+import { getDb, getRawDb, schema, withImmediateTx } from "../../platform/index.js";
 import type {
   CleanupReservation,
   WorkspaceRecordView,

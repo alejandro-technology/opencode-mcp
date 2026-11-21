@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { jsonError, jsonResult } from "../../../shared/mcp-result.js";
+import { jsonError, jsonResult } from "../../../platform/index.js";
 import type {
   CleanupWorkspaceInput,
   CleanupWorkspaceOutcome,
@@ -11,8 +11,8 @@ export type CleanupWorkspaceFn = (input: CleanupWorkspaceInput) => Promise<Clean
 /**
  * Register the cleanup tool. The cleanup use case is injected because its
  * task-dispatch reservation still lives in the tasks registry (bound through
- * the composition root), so this file imports no legacy
- * runtime module (only the shared result mapper, a transitional exception).
+ * the composition root); the result mapper comes from the platform facade
+ * (`platform/presentation/mcp`), this file imports no tasks runtime module.
  */
 export function registerOpencodeCleanupWorkspace(server: McpServer, cleanup: CleanupWorkspaceFn) {
   server.registerTool(

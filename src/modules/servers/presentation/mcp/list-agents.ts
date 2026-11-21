@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { jsonError, jsonResult } from "../../../shared/mcp-result.js";
+import { jsonError, jsonResult } from "../../../platform/index.js";
 import { listAgents } from "../../composition.js";
 
 const NOT_FOUND_MESSAGE =
