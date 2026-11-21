@@ -3,17 +3,17 @@ import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  releaseWorkspace,
-  reserveWorkspace,
-  runCheck,
-} from "../../../src/modules/shared/execution-report.js";
-import {
   getServer,
   killAllServers,
   registerServer,
 } from "../../../src/modules/shared/server-registry.js";
 import { registerTask, removeTask } from "../../../src/modules/shared/task-registry.js";
 import { registerOpencodeStopServer } from "../../../src/modules/tools/stop_server.js";
+import {
+  releaseWorkspace,
+  reserveWorkspace,
+  runCheck,
+} from "../../../src/modules/verification/index.js";
 import { createFakeMcpServer } from "../../../src/test-utils/fake-mcp-server.js";
 
 describe("opencode_stop_server", () => {

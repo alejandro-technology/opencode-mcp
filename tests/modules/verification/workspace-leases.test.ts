@@ -9,7 +9,7 @@ import {
   pruneTerminalTaskRuns,
   releaseWorkspace,
   reserveWorkspace,
-} from "../../../src/modules/shared/execution-report.js";
+} from "../../../src/modules/verification/index.js";
 
 const ORIGINAL_DB_ENV = process.env.OPENCODE_MCP_HISTORY_DB;
 const DAY_MS = 24 * 60 * 60 * 1000;

@@ -1,9 +1,9 @@
 /**
  * Pure verification/report contracts.
  *
- * The execution engine (filesystem inventory, process signaling, baselines)
- * stays in legacy shared/execution-report.ts; only the serializable models and
- * input contracts live here.
+ * WorkspaceSnapshot keeps its file hashes in an in-memory Map, so it is not
+ * JSON-serializable as-is; persistence flattens it into workspace_baselines
+ * rows. No Node, database, or process access belongs in this layer.
  */
 export type ExpectedChange = { path: string; change: "created" | "modified" | "deleted" };
 export type VerificationCheck = {

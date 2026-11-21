@@ -3,16 +3,13 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  releaseWorkspace,
-  reserveWorkspace,
-} from "../../../src/modules/shared/execution-report.js";
-import {
   getTask,
   registerTask,
   releaseTaskDispatch,
   removeTask,
   reserveTaskDispatch,
 } from "../../../src/modules/shared/task-registry.js";
+import { releaseWorkspace, reserveWorkspace } from "../../../src/modules/verification/index.js";
 import { createFakeMcpServer } from "../../../src/test-utils/fake-mcp-server.js";
 
 const clientForTaskMock = vi.fn();
@@ -282,8 +279,8 @@ describe("opencode_continue_task", () => {
 
   it("normalizes non-Error baseline capture failures on continuation", async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "continue-baseline-raw-"));
-    vi.doMock("../../../src/modules/shared/execution-report.js", async (importOriginal) => ({
-      ...(await importOriginal<typeof import("../../../src/modules/shared/execution-report.js")>()),
+    vi.doMock("../../../src/modules/verification/index.js", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("../../../src/modules/verification/index.js")>()),
       captureWorkspace: vi.fn().mockRejectedValue("raw continuation inventory error"),
     }));
     vi.resetModules();
@@ -314,7 +311,7 @@ describe("opencode_continue_task", () => {
     );
     taskRegistry.removeTask("task-1");
     await rm(directory, { recursive: true, force: true });
-    vi.doUnmock("../../../src/modules/shared/execution-report.js");
+    vi.doUnmock("../../../src/modules/verification/index.js");
     vi.resetModules();
   });
 
@@ -355,7 +352,7 @@ describe("opencode_continue_task", () => {
       message: "run id allocation failed",
     });
     expect(promptAsync).not.toHaveBeenCalled();
-    const report = await import("../../../src/modules/shared/execution-report.js");
+    const report = await import("../../../src/modules/verification/index.js");
     const lease = await report.reserveWorkspace(directory, true);
     expect(lease).toBeDefined();
     if (!lease) throw new Error("expected rollback to release the provisional lease");

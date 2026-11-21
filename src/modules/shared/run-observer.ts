@@ -2,8 +2,6 @@ import { and, eq, isNull, or } from "drizzle-orm";
 import { buildExecutionUsage } from "../usage/domain/execution-usage.js";
 import type { ExecutionUsageSnapshot } from "../usage/domain/usage.js";
 import { upsertUsageLedger } from "../usage/infrastructure/usage-ledger.js";
-import { getDb, getInstanceId, withImmediateTx } from "./db/index.js";
-import { taskRuns } from "./db/schema.js";
 import {
   abortAndDrainChecks,
   captureReport,
@@ -11,7 +9,9 @@ import {
   type ExecutionReport,
   loadWorkspaceBaseline,
   releaseWorkspace,
-} from "./execution-report.js";
+} from "../verification/index.js";
+import { getDb, getInstanceId, withImmediateTx } from "./db/index.js";
+import { taskRuns } from "./db/schema.js";
 import {
   assistantEntries,
   buildProgress,

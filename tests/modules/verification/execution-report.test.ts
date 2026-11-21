@@ -25,7 +25,7 @@ import {
   validateRelativePath,
   type WorkspaceSnapshot,
   waitForProcessGroupExit,
-} from "../../../src/modules/shared/execution-report.js";
+} from "../../../src/modules/verification/index.js";
 
 const directories: string[] = [];
 

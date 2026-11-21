@@ -3,16 +3,6 @@ import { realpath, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import {
-  captureWorkspace,
-  type ExpectedChange,
-  releaseWorkspace,
-  reserveWorkspace,
-  type VerificationCheck,
-  validateRelativeCwd,
-  validateRelativePath,
-  type WorkspaceSnapshot,
-} from "../shared/execution-report.js";
 import { jsonError, jsonResult } from "../shared/mcp-result.js";
 import { createMessageId } from "../shared/message-id.js";
 import { clientForServer, sdkResponseError } from "../shared/opencode-client.js";
@@ -31,6 +21,16 @@ import {
   registerManagedWorkspaceSession,
   sharedWorkspaceMetadata,
 } from "../shared/workspace-manager.js";
+import {
+  captureWorkspace,
+  type ExpectedChange,
+  releaseWorkspace,
+  reserveWorkspace,
+  type VerificationCheck,
+  validateRelativeCwd,
+  validateRelativePath,
+  type WorkspaceSnapshot,
+} from "../verification/index.js";
 
 const expectedChangeSchema = z.object({
   path: z.string().refine(validateRelativePath),

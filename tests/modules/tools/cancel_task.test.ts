@@ -16,7 +16,7 @@ const { getTask, registerTask, removeTask } = await import(
   "../../../src/modules/shared/task-registry.js"
 );
 const { releaseWorkspace, reserveWorkspace } = await import(
-  "../../../src/modules/shared/execution-report.js"
+  "../../../src/modules/verification/index.js"
 );
 
 describe("opencode_cancel_task", () => {

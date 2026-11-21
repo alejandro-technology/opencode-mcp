@@ -23,9 +23,9 @@ const {
   upsertUsageLedgerMock: vi.fn(),
 }));
 
-vi.mock("../../../src/modules/shared/execution-report.js", async (importOriginal) => {
+vi.mock("../../../src/modules/verification/index.js", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("../../../src/modules/shared/execution-report.js")>();
+    await importOriginal<typeof import("../../../src/modules/verification/index.js")>();
   return {
     ...actual,
     abortAndDrainChecks: abortAndDrainMock,
@@ -58,8 +58,8 @@ const { acceptTaskRun, getTask, registerTask, removeTask } = await import(
   "../../../src/modules/shared/task-registry.js"
 );
 const actualExecutionReport = await vi.importActual<
-  typeof import("../../../src/modules/shared/execution-report.js")
->("../../../src/modules/shared/execution-report.js");
+  typeof import("../../../src/modules/verification/index.js")
+>("../../../src/modules/verification/index.js");
 const {
   claimRunFinalization,
   finishConfirmedCancellation,

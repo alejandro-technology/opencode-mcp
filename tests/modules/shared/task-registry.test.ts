@@ -4,10 +4,6 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getRawDb, resetDbForTests } from "../../../src/modules/shared/db/index.js";
 import {
-  releaseWorkspace,
-  reserveWorkspace,
-} from "../../../src/modules/shared/execution-report.js";
-import {
   acceptTaskRun,
   allTasks,
   getTask,
@@ -22,6 +18,7 @@ import {
   type TaskRecord,
   tasksForServer,
 } from "../../../src/modules/shared/task-registry.js";
+import { releaseWorkspace, reserveWorkspace } from "../../../src/modules/verification/index.js";
 
 function makeTask(overrides: Partial<TaskRecord> = {}): TaskRecord {
   return {

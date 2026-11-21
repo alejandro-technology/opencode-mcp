@@ -1,6 +1,8 @@
 import { and, eq } from "drizzle-orm";
 import type { TaskDispatchSnapshot, TaskRecord as TaskRecordModel } from "../tasks/domain/task.js";
 import type { TaskRunRecord as TaskRunRecordModel } from "../tasks/domain/task-run.js";
+import type { WorkspaceSnapshot } from "../verification/index.js";
+import { insertWorkspaceBaselineRows, releaseWorkspace } from "../verification/index.js";
 import { getDb, getInstanceId, isInstanceAlive, withImmediateTx } from "./db/index.js";
 import {
   type TaskDispatchLeaseRow,
@@ -10,8 +12,6 @@ import {
   taskRuns,
   tasks,
 } from "./db/schema.js";
-import type { WorkspaceSnapshot } from "./execution-report.js";
-import { insertWorkspaceBaselineRows, releaseWorkspace } from "./execution-report.js";
 
 export type { CachedTaskResult } from "../tasks/domain/cached-task-result.js";
 export type { TaskDispatchSnapshot } from "../tasks/domain/task.js";

@@ -14,7 +14,10 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 });
 
 const { captureReport, captureWorkspace } = await import(
-  "../../../src/modules/shared/execution-report.js"
+  "../../../src/modules/verification/index.js"
+);
+const { isRelativeInside } = await import(
+  "../../../src/modules/verification/infrastructure/inside-workspace.js"
 );
 
 beforeEach(() => {
@@ -73,5 +76,15 @@ describe("workspace inventory hard bounds", () => {
     );
     expect(report.verification.state).toBe("unavailable");
     expect(report.evidence.errors).toEqual(["raw filesystem failure"]);
+  });
+});
+
+describe("workspace containment predicate", () => {
+  it("accepts the root and descendants but rejects parents and absolute results", () => {
+    expect(isRelativeInside("")).toBe(true);
+    expect(isRelativeInside("src/file.ts")).toBe(true);
+    expect(isRelativeInside("..")).toBe(false);
+    expect(isRelativeInside("../outside")).toBe(false);
+    expect(isRelativeInside("/absolute")).toBe(false);
   });
 });

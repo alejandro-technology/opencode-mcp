@@ -1,16 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import {
-  captureWorkspace,
-  type ExpectedChange,
-  releaseWorkspace,
-  reserveWorkspace,
-  type VerificationCheck,
-  validateRelativeCwd,
-  validateRelativePath,
-  type WorkspaceSnapshot,
-} from "../shared/execution-report.js";
 import { jsonError, jsonResult, unknownTaskHint } from "../shared/mcp-result.js";
 import { createMessageId } from "../shared/message-id.js";
 import { clientForTask } from "../shared/opencode-client.js";
@@ -25,6 +15,16 @@ import {
   type TaskRunRecord,
 } from "../shared/task-registry.js";
 import { acquireManagedWorkspaceDispatch } from "../shared/workspace-manager.js";
+import {
+  captureWorkspace,
+  type ExpectedChange,
+  releaseWorkspace,
+  reserveWorkspace,
+  type VerificationCheck,
+  validateRelativeCwd,
+  validateRelativePath,
+  type WorkspaceSnapshot,
+} from "../verification/index.js";
 
 const expectedChangeSchema = z.object({
   path: z.string().refine(validateRelativePath),
