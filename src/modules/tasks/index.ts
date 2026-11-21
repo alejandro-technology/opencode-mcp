@@ -4,25 +4,70 @@
  * Legacy consumers (src/index, modules/tools, modules/shared) import from this
  * facade rather than reaching into infrastructure, per the module-bound
  * guardrail. The single instances — the task hot-cache Map, the dispatch
- * leases — live in exactly one infrastructure module (`task-registry.ts`);
- * the application `TaskRepository` port is bound to it here.
+ * leases, the run observers — live in exactly one infrastructure module; the
+ * composition root (`infrastructure/composition.ts`) binds the application
+ * ports to them.
  */
-import type { TaskRepository } from "./application/ports.js";
-import {
-  acceptTaskRun,
-  allTasks,
-  getTask,
-  markTaskCancelled,
-  registerTask,
-  releaseTaskDispatch,
-  removeTask,
-  reserveTaskDispatch,
-  rollbackTaskRun,
-  snapshotTaskDispatch,
-  tasksForServer,
-} from "./infrastructure/task-registry.js";
 
-export type { TaskRepository } from "./application/ports.js";
+export type {
+  DeriveTaskStatusDeps,
+  DeriveTaskStatusOptions,
+} from "./application/derive-status.js";
+export { deriveTaskStatus, usageSnapshot } from "./application/derive-status.js";
+export type { GetTaskResultInput, GetTaskResultPorts } from "./application/get-task-result.js";
+export { getTaskResult } from "./application/get-task-result.js";
+export type { GetTaskStatusInput, GetTaskStatusPorts } from "./application/get-task-status.js";
+export { getTaskStatus } from "./application/get-task-status.js";
+export type { TaskToolOutcome } from "./application/outcome.js";
+export type {
+  ResolveTaskGateway,
+  SessionStatus,
+  TaskObservationGateway,
+  TaskRepository,
+} from "./application/ports.js";
+export type {
+  ObservedRun,
+  ObservedTask,
+  RunObserverPorts,
+  RunObserverStore,
+  RunStatePatch,
+  UsageLedgerWrite,
+} from "./application/run-observer.js";
+export type { WaitForTasksInput, WaitForTasksPorts } from "./application/wait-for-tasks.js";
+export { waitForTasks } from "./application/wait-for-tasks.js";
+export type {
+  TaskObservation,
+  TaskObservationInfo,
+  TaskObservationPart,
+} from "./domain/observation.js";
+export { entriesForRun, sessionParts } from "./domain/observation.js";
+export type { TaskProgress, TaskStatus, TaskStatusResult } from "./domain/status.js";
+export {
+  buildProgress,
+  CANCELLED_TASK_MESSAGE,
+  clearProgressElapsed,
+  deriveAssistantTurnStatus,
+  EMPTY_TURN_MESSAGE,
+  hasWork,
+  isTerminalTaskStatus,
+  PENDING_STALL_MS,
+} from "./domain/status.js";
+export { taskQueryPorts, taskRepository } from "./infrastructure/composition.js";
+export {
+  fetchAssistantEntries,
+  observationGatewayForClient,
+  resolveTaskGateway,
+} from "./infrastructure/gateway.js";
+export {
+  claimRunFinalization,
+  finishConfirmedCancellation,
+  observeRun,
+  persistRunState,
+  resetRunObserversForTests,
+  stopRunObservers,
+  stopServerObservers,
+  writeFinalizedRun,
+} from "./infrastructure/run-observer.js";
 export type {
   CachedTaskResult,
   TaskDispatchSnapshot,
@@ -43,18 +88,3 @@ export {
   snapshotTaskDispatch,
   tasksForServer,
 } from "./infrastructure/task-registry.js";
-
-/** The registry bound to its application port; seam for later phases. */
-export const taskRepository: TaskRepository = {
-  register: registerTask,
-  get: getTask,
-  tasksForServer,
-  allTasks,
-  markCancelled: markTaskCancelled,
-  reserveDispatch: reserveTaskDispatch,
-  releaseDispatch: releaseTaskDispatch,
-  acceptRun: acceptTaskRun,
-  snapshotDispatch: snapshotTaskDispatch,
-  rollbackRun: rollbackTaskRun,
-  remove: removeTask,
-};

@@ -2,35 +2,37 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetDbForTests } from "../../../src/modules/shared/db/index.js";
+import { resetDbForTests } from "../../../../src/modules/shared/db/index.js";
 import {
   registerTask,
   removeTask,
   resetTaskRegistryForTests,
-} from "../../../src/modules/tasks/index.js";
-import { createFakeMcpServer } from "../../../src/test-utils/fake-mcp-server.js";
+} from "../../../../src/modules/tasks/index.js";
+import { createFakeMcpServer } from "../../../../src/test-utils/fake-mcp-server.js";
 
-const clientForTaskMock = vi.fn();
+const resolveGatewayMock = vi.fn();
 const deriveTaskStatusMock = vi.fn();
 
-vi.mock("../../../src/modules/shared/opencode-client.js", () => ({
-  clientForTask: (...args: unknown[]) => clientForTaskMock(...args),
+vi.mock("../../../../src/modules/tasks/infrastructure/gateway.js", () => ({
+  resolveTaskGateway: (...args: unknown[]) => resolveGatewayMock(...args),
+}));
+vi.mock("../../../../src/modules/tasks/application/derive-status.js", () => ({
   deriveTaskStatus: (...args: unknown[]) => deriveTaskStatusMock(...args),
 }));
 
 const { registerOpencodeGetTaskStatus } = await import(
-  "../../../src/modules/tools/get_task_status.js"
+  "../../../../src/modules/tools/get_task_status.js"
 );
 
 describe("opencode_get_task_status", () => {
   beforeEach(() => {
-    clientForTaskMock.mockReset();
+    resolveGatewayMock.mockReset();
     deriveTaskStatusMock.mockReset();
     removeTask("task-1");
   });
 
   it("returns not_found when the task cannot be resolved", async () => {
-    clientForTaskMock.mockReturnValue(undefined);
+    resolveGatewayMock.mockReturnValue(undefined);
     const fake = createFakeMcpServer();
     registerOpencodeGetTaskStatus(fake.server);
     const handler = fake.getHandler();
@@ -75,7 +77,7 @@ describe("opencode_get_task_status", () => {
         },
       ],
     });
-    clientForTaskMock.mockReturnValue(undefined);
+    resolveGatewayMock.mockReturnValue(undefined);
     const fake = createFakeMcpServer();
     registerOpencodeGetTaskStatus(fake.server);
     const result = await fake.getHandler()({ task_id: "task-1" });
@@ -120,7 +122,7 @@ describe("opencode_get_task_status", () => {
         },
       ],
     });
-    clientForTaskMock.mockReturnValue(undefined);
+    resolveGatewayMock.mockReturnValue(undefined);
     const fake = createFakeMcpServer();
     registerOpencodeGetTaskStatus(fake.server);
     const result = await fake.getHandler()({ task_id: "task-1", run_id: "old" });
@@ -189,7 +191,7 @@ describe("opencode_get_task_status", () => {
         },
       ],
     });
-    clientForTaskMock.mockReturnValue({ client: {}, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: {} });
     deriveTaskStatusMock.mockResolvedValue({ task_id: "task-1", status: "running" });
     const fake = createFakeMcpServer();
     registerOpencodeGetTaskStatus(fake.server);
@@ -203,7 +205,7 @@ describe("opencode_get_task_status", () => {
     removeTask("task-1");
 
     registerTask({ taskId: "task-1", serverId: "srv", sessionId: "s1", runs: [] });
-    clientForTaskMock.mockReturnValue(undefined);
+    resolveGatewayMock.mockReturnValue(undefined);
     const unavailable = JSON.parse(
       (await fake.getHandler()({ task_id: "task-1" })).content[0].text,
     );
@@ -229,7 +231,7 @@ describe("opencode_get_task_status", () => {
         },
       ],
     });
-    clientForTaskMock.mockReturnValue(undefined);
+    resolveGatewayMock.mockReturnValue(undefined);
     const fake = createFakeMcpServer();
     registerOpencodeGetTaskStatus(fake.server);
     const cached = JSON.parse((await fake.getHandler()({ task_id: "task-1" })).content[0].text);
@@ -282,7 +284,7 @@ describe("opencode_get_task_status", () => {
         },
       ],
     });
-    clientForTaskMock.mockReturnValue(undefined);
+    resolveGatewayMock.mockReturnValue(undefined);
     const fake = createFakeMcpServer();
     registerOpencodeGetTaskStatus(fake.server);
     const handler = fake.getHandler();
@@ -314,7 +316,7 @@ describe("opencode_get_task_status", () => {
       currentRunId: "run-current",
       runs: [{ run_id: "run-current", message_id: "msg-current", startedAt: 1 }],
     });
-    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: client });
     deriveTaskStatusMock.mockResolvedValue({ task_id: "task-1", status: "running", usage });
     const fake = createFakeMcpServer();
     registerOpencodeGetTaskStatus(fake.server);
@@ -329,15 +331,20 @@ describe("opencode_get_task_status", () => {
       usage,
       verification: { state: "not_requested" },
     });
-    expect(deriveTaskStatusMock).toHaveBeenCalledWith(client, "s1", "task-1", {
-      includeProgress: true,
-      includeUsage: true,
-    });
+    expect(deriveTaskStatusMock).toHaveBeenCalledWith(
+      expect.objectContaining({ gateway: client }),
+      "s1",
+      "task-1",
+      {
+        includeProgress: true,
+        includeUsage: true,
+      },
+    );
   });
 
   it("includes running progress by default without include_progress", async () => {
     const client = {};
-    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: client });
     deriveTaskStatusMock.mockResolvedValue({
       task_id: "task-1",
       status: "running",
@@ -354,15 +361,20 @@ describe("opencode_get_task_status", () => {
       tool_calls_completed: 0,
       current_tool_elapsed_ms: 0,
     });
-    expect(deriveTaskStatusMock).toHaveBeenCalledWith(client, "s1", "task-1", {
-      includeProgress: true,
-      includeUsage: true,
-    });
+    expect(deriveTaskStatusMock).toHaveBeenCalledWith(
+      expect.objectContaining({ gateway: client }),
+      "s1",
+      "task-1",
+      {
+        includeProgress: true,
+        includeUsage: true,
+      },
+    );
   });
 
   it("omits progress when include_progress is false", async () => {
     const client = {};
-    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: client });
     deriveTaskStatusMock.mockResolvedValue({ task_id: "task-1", status: "running" });
     const fake = createFakeMcpServer();
     registerOpencodeGetTaskStatus(fake.server);
@@ -370,10 +382,15 @@ describe("opencode_get_task_status", () => {
 
     const result = await handler({ task_id: "task-1", include_progress: false });
 
-    expect(deriveTaskStatusMock).toHaveBeenCalledWith(client, "s1", "task-1", {
-      includeProgress: false,
-      includeUsage: true,
-    });
+    expect(deriveTaskStatusMock).toHaveBeenCalledWith(
+      expect.objectContaining({ gateway: client }),
+      "s1",
+      "task-1",
+      {
+        includeProgress: false,
+        includeUsage: true,
+      },
+    );
     expect(JSON.parse(result.content[0].text)).toEqual({
       task_id: "task-1",
       status: "running",
@@ -389,7 +406,7 @@ describe("opencode_get_task_status", () => {
 
   it("passes includeProgress through to deriveTaskStatus when include_progress is true", async () => {
     const client = {};
-    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: client });
     deriveTaskStatusMock.mockResolvedValue({
       task_id: "task-1",
       status: "running",
@@ -401,10 +418,15 @@ describe("opencode_get_task_status", () => {
 
     const result = await handler({ task_id: "task-1", include_progress: true });
 
-    expect(deriveTaskStatusMock).toHaveBeenCalledWith(client, "s1", "task-1", {
-      includeProgress: true,
-      includeUsage: true,
-    });
+    expect(deriveTaskStatusMock).toHaveBeenCalledWith(
+      expect.objectContaining({ gateway: client }),
+      "s1",
+      "task-1",
+      {
+        includeProgress: true,
+        includeUsage: true,
+      },
+    );
     expect(result).toEqual({
       content: [
         {
@@ -421,7 +443,7 @@ describe("opencode_get_task_status", () => {
 
   it("returns completed status", async () => {
     const client = {};
-    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: client });
     deriveTaskStatusMock.mockResolvedValue({ task_id: "task-1", status: "completed" });
     const fake = createFakeMcpServer();
     registerOpencodeGetTaskStatus(fake.server);
@@ -436,7 +458,7 @@ describe("opencode_get_task_status", () => {
 
   it("returns failed status with error name", async () => {
     const client = {};
-    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: client });
     deriveTaskStatusMock.mockResolvedValue({
       task_id: "task-1",
       status: "failed",
@@ -460,7 +482,7 @@ describe("opencode_get_task_status", () => {
 
   it("returns pending status", async () => {
     const client = {};
-    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: client });
     deriveTaskStatusMock.mockResolvedValue({ task_id: "task-1", status: "pending" });
     const fake = createFakeMcpServer();
     registerOpencodeGetTaskStatus(fake.server);
@@ -475,7 +497,7 @@ describe("opencode_get_task_status", () => {
 
   it("returns an error result when deriveTaskStatus throws an Error", async () => {
     const client = {};
-    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: client });
     deriveTaskStatusMock.mockRejectedValue(new Error("timeout"));
     const fake = createFakeMcpServer();
     registerOpencodeGetTaskStatus(fake.server);
@@ -494,7 +516,7 @@ describe("opencode_get_task_status", () => {
 
   it("returns an error result when deriveTaskStatus throws a non-Error value", async () => {
     const client = {};
-    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: client });
     deriveTaskStatusMock.mockRejectedValue("nope");
     const fake = createFakeMcpServer();
     registerOpencodeGetTaskStatus(fake.server);
@@ -539,7 +561,7 @@ describe("opencode_get_task_status", () => {
         },
       ],
     });
-    clientForTaskMock.mockReturnValue(undefined);
+    resolveGatewayMock.mockReturnValue(undefined);
     const fake = createFakeMcpServer();
     registerOpencodeGetTaskStatus(fake.server);
     const handler = fake.getHandler();
@@ -585,7 +607,7 @@ describe("opencode_get_task_status", () => {
         },
       ],
     });
-    clientForTaskMock.mockReturnValue({ client: {}, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: {} });
     deriveTaskStatusMock.mockRejectedValueOnce(new Error("HTTP 503"));
     const fake = createFakeMcpServer();
     registerOpencodeGetTaskStatus(fake.server);
@@ -669,7 +691,7 @@ describe("durable status after restart", () => {
     });
     resetTaskRegistryForTests();
     resetDbForTests();
-    clientForTaskMock.mockReturnValue(undefined);
+    resolveGatewayMock.mockReturnValue(undefined);
     const fake = createFakeMcpServer();
     registerOpencodeGetTaskStatus(fake.server);
     const handler = fake.getHandler();

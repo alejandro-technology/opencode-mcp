@@ -7,7 +7,7 @@ const {
   abortAndDrainMock,
   captureReportMock,
   releaseWorkspaceMock,
-  clientForTaskMock,
+  gatewayResolveMock,
   deriveTaskStatusMock,
   assistantEntriesMock,
   hasWorkMock,
@@ -16,60 +16,66 @@ const {
   abortAndDrainMock: vi.fn(),
   captureReportMock: vi.fn(),
   releaseWorkspaceMock: vi.fn(),
-  clientForTaskMock: vi.fn(),
+  gatewayResolveMock: vi.fn(),
   deriveTaskStatusMock: vi.fn(),
   assistantEntriesMock: vi.fn(),
   hasWorkMock: vi.fn(),
   upsertUsageLedgerMock: vi.fn(),
 }));
 
-vi.mock("../../../src/modules/verification/index.js", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("../../../src/modules/verification/index.js")>();
-  return {
-    ...actual,
-    abortAndDrainChecks: abortAndDrainMock,
-    captureReport: captureReportMock,
-    releaseWorkspace: releaseWorkspaceMock,
-  };
-});
-vi.mock("../../../src/modules/usage/infrastructure/usage-ledger.js", async (importOriginal) => {
-  const actual =
-    await importOriginal<
-      typeof import("../../../src/modules/usage/infrastructure/usage-ledger.js")
-    >();
-  return {
-    ...actual,
-    upsertUsageLedger: (...args: unknown[]) => upsertUsageLedgerMock(...args),
-  };
-});
-vi.mock("../../../src/modules/shared/opencode-client.js", () => ({
+vi.mock("../../../../src/modules/tasks/application/derive-status.js", () => ({
+  deriveTaskStatus: (...args: unknown[]) => deriveTaskStatusMock(...args),
+}));
+vi.mock("../../../../src/modules/tasks/domain/status.js", () => ({
   buildProgress: vi.fn(() => ({ text_snippet: "answer", tool_calls_completed: 0 })),
   CANCELLED_TASK_MESSAGE: "cancelled",
-  clientForTask: clientForTaskMock,
-  assistantEntries: assistantEntriesMock,
-  deriveTaskStatus: deriveTaskStatusMock,
   EMPTY_TURN_MESSAGE: "empty",
-  hasWork: hasWorkMock,
+  hasWork: (...args: unknown[]) => hasWorkMock(...args),
+}));
+vi.mock("../../../../src/modules/tasks/domain/observation.js", () => ({
   sessionParts: vi.fn(() => []),
 }));
 
-const { acceptTaskRun, getTask, registerTask, removeTask } = await import(
-  "../../../src/modules/tasks/index.js"
+const { acceptTaskRun, allTasks, getTask, registerTask, removeTask, tasksForServer } = await import(
+  "../../../../src/modules/tasks/index.js"
 );
 const actualExecutionReport = await vi.importActual<
-  typeof import("../../../src/modules/verification/index.js")
->("../../../src/modules/verification/index.js");
+  typeof import("../../../../src/modules/verification/index.js")
+>("../../../../src/modules/verification/index.js");
+const { claimRunFinalization, persistRunState, writeFinalizedRun } = await import(
+  "../../../../src/modules/tasks/infrastructure/run-observer.js"
+);
+const { loadWorkspaceBaseline, deleteWorkspaceBaseline } = await import(
+  "../../../../src/modules/verification/index.js"
+);
 const {
-  claimRunFinalization,
   finishConfirmedCancellation,
   observeRun,
   resetRunObserversForTests,
   stopRunObservers,
   stopServerObservers,
-  writeFinalizedRun,
-} = await import("../../../src/modules/shared/run-observer.js");
-const { getRawDb } = await import("../../../src/modules/shared/db/index.js");
+} = await import("../../../../src/modules/tasks/application/run-observer.js");
+const { getRawDb } = await import("../../../../src/modules/shared/db/index.js");
+
+const ports = {
+  store: {
+    getTask,
+    allTasks,
+    tasksForServer,
+    persistRunState,
+    claimFinalization: claimRunFinalization,
+    writeFinalizedRun,
+  },
+  gateway: { resolve: gatewayResolveMock },
+  verification: {
+    captureReport: captureReportMock,
+    loadBaseline: loadWorkspaceBaseline,
+    deleteBaseline: deleteWorkspaceBaseline,
+    releaseWorkspace: releaseWorkspaceMock,
+    abortAndDrainChecks: abortAndDrainMock,
+  },
+  usageLedger: { upsert: upsertUsageLedgerMock },
+};
 
 const report = () => ({
   changes: [{ path: "made.txt", change: "created", evidence: "workspace_delta" as const }],
@@ -113,7 +119,10 @@ beforeEach(() => {
   captureReportMock.mockReset().mockResolvedValue(report());
   abortAndDrainMock.mockReset().mockResolvedValue(true);
   releaseWorkspaceMock.mockReset();
-  clientForTaskMock.mockReset().mockReturnValue({ client: {}, sessionId: "session-1" });
+  gatewayResolveMock.mockReset().mockReturnValue({
+    sessionId: "session-1",
+    gateway: { assistantEntries: assistantEntriesMock },
+  });
   deriveTaskStatusMock.mockReset().mockResolvedValue({ task_id: "task", status: "completed" });
   assistantEntriesMock.mockReset().mockResolvedValue([
     {
@@ -171,8 +180,8 @@ describe("run observer", () => {
       workspaceLease: lease,
     });
 
-    observeRun("success", "run-success");
-    observeRun("success", "run-success");
+    observeRun(ports, "success", "run-success");
+    observeRun(ports, "success", "run-success");
     await waitForReady("success");
 
     expect(captureReportMock).toHaveBeenCalledOnce();
@@ -203,7 +212,7 @@ describe("run observer", () => {
       status: "completed",
       usage: firstUsage,
     });
-    observeRun("usage-history", "run-usage-history");
+    observeRun(ports, "usage-history", "run-usage-history");
     await waitForReady("usage-history");
     const firstSnapshot = task.runs?.[0].usage;
     expect(firstSnapshot).toMatchObject({
@@ -227,7 +236,7 @@ describe("run observer", () => {
         report: { run: { message_count: 1 }, session: { message_count: 4 } },
       },
     });
-    observeRun("usage-history", "run-later");
+    observeRun(ports, "usage-history", "run-later");
     await vi.waitFor(() => expect(task.runs?.[1].reportReady).toBe(true));
     expect(task.runs?.[0].usage).toBe(firstSnapshot);
     expect(task.runs?.[0].result?.usage).toBe(firstSnapshot);
@@ -245,7 +254,7 @@ describe("run observer", () => {
       usage: usageWithoutDiagnostic(),
     });
     assistantEntriesMock.mockRejectedValueOnce(new Error("messages unavailable"));
-    observeRun("cache-error", "run-cache-error");
+    observeRun(ports, "cache-error", "run-cache-error");
     await waitForReady("cache-error");
     expect(task.runs?.[0].report?.evidence.complete).toBe(false);
     expect(task.runs?.[0].report?.diagnostics).toContain(
@@ -261,7 +270,7 @@ describe("run observer", () => {
       baselineError: "initial inventory exceeded budget",
       expectedChanges: [{ path: "created.txt", change: "created" }],
     });
-    observeRun("no-baseline", "run-no-baseline");
+    observeRun(ports, "no-baseline", "run-no-baseline");
     await waitForReady("no-baseline");
     expect(task.runs?.[0].report?.verification.state).toBe("unavailable");
     expect(task.runs?.[0].report?.evidence.errors).toEqual(["initial inventory exceeded budget"]);
@@ -278,7 +287,7 @@ describe("run observer", () => {
   it("reports not_requested when a no-criteria run has no workspace baseline", async () => {
     captureReportMock.mockImplementationOnce(actualExecutionReport.captureReport);
     const task = register("not-requested");
-    observeRun("not-requested", "run-not-requested");
+    observeRun(ports, "not-requested", "run-not-requested");
     await waitForReady("not-requested");
     expect(task.runs?.[0].report?.verification.state).toBe("not_requested");
     expect(task.runs?.[0].report?.evidence.errors).toEqual(["workspace baseline unavailable"]);
@@ -294,7 +303,7 @@ describe("run observer", () => {
         directory,
         checks: [{ executable: process.execPath, argv: ["-e", "process.exit(0)"] }],
       });
-      observeRun("no-baseline-check", "run-no-baseline-check");
+      observeRun(ports, "no-baseline-check", "run-no-baseline-check");
       await waitForReady("no-baseline-check");
       const report = task.runs?.[0].report;
       expect(report?.verification.checks).toHaveLength(1);
@@ -319,7 +328,7 @@ describe("run observer", () => {
       const run = task.runs?.[0];
       if (!run) throw new Error("test run registration failed");
       run.cancelledAt = Date.now();
-      await finishConfirmedCancellation("no-baseline-cancel");
+      await finishConfirmedCancellation(ports, "no-baseline-cancel");
       expect(task.runs?.[0].report?.verification.state).toBe("cancelled");
       expect(task.runs?.[0].result?.status).toBe("cancelled");
     } finally {
@@ -333,7 +342,7 @@ describe("run observer", () => {
       dispatchState: "uncertain",
       dispatchError: "fetch ACK was lost",
     });
-    observeRun("dispatch-uncertain-run", "run-dispatch-uncertain-run");
+    observeRun(ports, "dispatch-uncertain-run", "run-dispatch-uncertain-run");
     await waitForReady("dispatch-uncertain-run");
     expect(task.runs?.[0].report?.diagnostics).toContain(
       "prompt dispatch acknowledgement was uncertain: fetch ACK was lost",
@@ -348,8 +357,8 @@ describe("run observer", () => {
       workspaceLease: lease,
       usage: usageWithoutDiagnostic(),
     });
-    clientForTaskMock.mockReturnValue(undefined);
-    observeRun("poll-error", "run-poll-error");
+    gatewayResolveMock.mockReturnValue(undefined);
+    observeRun(ports, "poll-error", "run-poll-error");
     await vi.advanceTimersByTimeAsync(3_000);
     expect(task.runs?.[0].report?.verification.state).toBe("unavailable");
     expect(task.runs?.[0].reportReady).toBe(true);
@@ -364,12 +373,37 @@ describe("run observer", () => {
       workspaceLease: lease,
       usage: usageWithoutDiagnostic(),
     });
-    await stopServerObservers("server-1");
+    await stopServerObservers(ports, "server-1");
     expect(task.runs?.[0].report?.verification.execution_state).toBe("server_stopped");
     expect(task.runs?.[0].reportReady).toBe(true);
     expect(task.runs?.[0].result?.error).toContain("server stopped");
     expect(task.runs?.[0].report?.diagnostics).toContain("usage unavailable");
     expect(releaseWorkspaceMock).toHaveBeenCalledWith(lease);
+  });
+
+  it("falls back to unavailable usage when the cancellation output fetch fails", async () => {
+    const task = register("cancel", { baseline: { root: "/workspace", files: new Map() } });
+    const run = task.runs?.[0];
+    if (!run) throw new Error("test run registration failed");
+    run.cancelledAt = Date.now();
+    assistantEntriesMock.mockRejectedValueOnce(new Error("messages gone"));
+    await finishConfirmedCancellation(ports, "cancel");
+    expect(run.usage?.diagnostic).toBe(
+      "usage unavailable: final task messages could not be fetched (messages gone)",
+    );
+    expect(run.result?.error).toBe("messages gone");
+  });
+
+  it("caches a null result when the final turn has tool work but no text", async () => {
+    register("textless", { baseline: { root: "/workspace", files: new Map() } });
+    assistantEntriesMock.mockResolvedValueOnce([
+      {
+        info: { id: "assistant-1", parentID: "msg-user" },
+        parts: [{ type: "text" }, { type: "tool", tool: "read", state: { status: "completed" } }],
+      },
+    ]);
+    observeRun(ports, "textless", "run-textless");
+    await waitForReady("textless");
   });
 
   it("finalizes confirmed cancellation after the monitor has stopped", async () => {
@@ -381,7 +415,7 @@ describe("run observer", () => {
     const run = task.runs?.[0];
     if (!run) throw new Error("test run registration failed");
     run.cancelledAt = Date.now();
-    await finishConfirmedCancellation("cancel");
+    await finishConfirmedCancellation(ports, "cancel");
     expect(captureReportMock).toHaveBeenCalledWith(
       expect.objectContaining({ root: "/workspace" }),
       run.expectedChanges,
@@ -395,15 +429,15 @@ describe("run observer", () => {
   });
 
   it("handles unknown runs and stops active observers during shutdown", async () => {
-    observeRun("missing", "run-missing");
+    observeRun(ports, "missing", "run-missing");
     expect(getTask("missing")).toBeUndefined();
     const task = register("stopped", {
       baseline: { root: "/workspace", files: new Map() },
       usage: usageWithoutDiagnostic(),
     });
     deriveTaskStatusMock.mockResolvedValue({ task_id: "stopped", status: "running" });
-    observeRun("stopped", "run-stopped");
-    await stopRunObservers();
+    observeRun(ports, "stopped", "run-stopped");
+    await stopRunObservers(ports);
     expect(task.runs?.[0].reportReady).toBe(true);
     expect(task.runs?.[0].report?.verification.execution_state).toBe("server_stopped");
     expect(task.runs?.[0].report?.diagnostics).toContain("usage unavailable");
@@ -411,7 +445,7 @@ describe("run observer", () => {
 
   it("leaves a task untouched when asked to observe an unknown run id", () => {
     const task = register("missing-run");
-    observeRun("missing-run", "another-run");
+    observeRun(ports, "missing-run", "another-run");
     expect(task.runs?.[0].reportReady).toBeUndefined();
   });
 
@@ -419,7 +453,7 @@ describe("run observer", () => {
     const empty = register("empty-result", { baseline: { root: "/workspace", files: new Map() } });
     deriveTaskStatusMock.mockResolvedValueOnce({ task_id: "empty-result", status: "empty" });
     assistantEntriesMock.mockResolvedValueOnce([]);
-    observeRun("empty-result", "run-empty-result");
+    observeRun(ports, "empty-result", "run-empty-result");
     await waitForReady("empty-result");
     expect(empty.runs?.[0].result).toMatchObject({
       status: "empty",
@@ -437,7 +471,7 @@ describe("run observer", () => {
       task_id: "cancelled-result",
       status: "cancelled",
     });
-    observeRun("cancelled-result", "run-cancelled-result");
+    observeRun(ports, "cancelled-result", "run-cancelled-result");
     await waitForReady("cancelled-result");
     expect(cancelledRun.result).toMatchObject({ status: "cancelled", message: "cancelled" });
   });
@@ -452,10 +486,13 @@ describe("run observer", () => {
       status: "completed",
       usage: usageWithoutDiagnostic(),
     });
-    clientForTaskMock
-      .mockReturnValueOnce({ client: {}, sessionId: "session-1" })
+    gatewayResolveMock
+      .mockReturnValueOnce({
+        sessionId: "session-1",
+        gateway: { assistantEntries: assistantEntriesMock },
+      })
       .mockReturnValueOnce(undefined);
-    observeRun("backend-gone", "run-backend-gone");
+    observeRun(ports, "backend-gone", "run-backend-gone");
     await waitForReady("backend-gone");
     expect(unavailable.runs?.[0].result?.error).toBe("OpenCode server unavailable");
     expect(unavailable.runs?.[0].report?.diagnostics).toContain("usage unavailable");
@@ -469,7 +506,7 @@ describe("run observer", () => {
         result: "cached",
       },
     });
-    observeRun("already-cached", "run-already-cached");
+    observeRun(ports, "already-cached", "run-already-cached");
     await waitForReady("already-cached");
     expect(cached.runs?.[0].result?.result).toBe("cached");
   });
@@ -485,7 +522,7 @@ describe("run observer", () => {
       usage: usageWithoutDiagnostic(),
     });
     captureReportMock.mockRejectedValueOnce(new Error("post-capture failed"));
-    observeRun("finalization-error", "run-finalization-error");
+    observeRun(ports, "finalization-error", "run-finalization-error");
     await waitForReady("finalization-error");
     expect(task.runs?.[0].report?.verification.state).toBe("unavailable");
     expect(task.runs?.[0].finalizationError).toContain("finalization failed");
@@ -501,7 +538,7 @@ describe("run observer", () => {
       error: "agent failed",
     });
     assistantEntriesMock.mockRejectedValueOnce("unexpected output error");
-    observeRun("cache-error", "run-cache-error");
+    observeRun(ports, "cache-error", "run-cache-error");
     await waitForReady("cache-error");
     expect(task.runs?.[0].result?.error).toBe("unexpected output error");
   });
@@ -515,13 +552,13 @@ describe("run observer", () => {
       status: "failed",
       error: "agent rejected",
     });
-    observeRun("finalization-error", "run-finalization-error");
+    observeRun(ports, "finalization-error", "run-finalization-error");
     await waitForReady("finalization-error");
     expect(failed.runs?.[0].result?.error).toBe("agent rejected");
 
     const noWork = register("no-work", { baseline: { root: "/workspace", files: new Map() } });
     hasWorkMock.mockReturnValueOnce(false);
-    observeRun("no-work", "run-no-work");
+    observeRun(ports, "no-work", "run-no-work");
     await waitForReady("no-work");
     expect(noWork.runs?.[0].result).toMatchObject({
       status: "completed",
@@ -536,7 +573,7 @@ describe("run observer", () => {
     });
     hasWorkMock.mockReturnValueOnce(false);
     assistantEntriesMock.mockResolvedValueOnce([]);
-    observeRun("empty-without-entry", "run-empty-without-entry");
+    observeRun(ports, "empty-without-entry", "run-empty-without-entry");
     await waitForReady("empty-without-entry");
     expect(task.runs?.[0].result).toMatchObject({
       status: "completed",
@@ -563,7 +600,7 @@ describe("run observer", () => {
       finalizationError: "observer failed",
       workspaceLease: lease,
     });
-    await finishConfirmedCancellation("cancel-result");
+    await finishConfirmedCancellation(ports, "cancel-result");
     expect(task.runs?.[0].result).toMatchObject({
       status: "cancelled",
       result: "partial output",
@@ -584,14 +621,14 @@ describe("run observer", () => {
     if (!run) throw new Error("test run registration failed");
     abortAndDrainMock.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
 
-    await finishConfirmedCancellation("cancel-undrained");
+    await finishConfirmedCancellation(ports, "cancel-undrained");
 
     expect(run.reportReady).toBe(true);
     expect(run.finalizationError).toBe("check process termination was not confirmed");
     expect(run.workspaceLease).toBe(lease);
     expect(releaseWorkspaceMock).not.toHaveBeenCalled();
 
-    await finishConfirmedCancellation("cancel-undrained");
+    await finishConfirmedCancellation(ports, "cancel-undrained");
 
     expect(abortAndDrainMock).toHaveBeenCalledTimes(2);
     expect(run.finalizationError).toBeUndefined();
@@ -621,7 +658,7 @@ describe("run observer", () => {
     });
     captureReportMock.mockResolvedValueOnce(incompleteReport);
 
-    observeRun("undrained-observer", "run-undrained-observer");
+    observeRun(ports, "undrained-observer", "run-undrained-observer");
     await waitForReady("undrained-observer");
 
     expect(task.runs?.[0].report?.verification.state).toBe("unavailable");
@@ -639,23 +676,26 @@ describe("run observer", () => {
       reportReady: true,
       executionState: "completed",
     });
-    await finishConfirmedCancellation("shutdown-reported");
+    await finishConfirmedCancellation(ports, "shutdown-reported");
     expect(finished.runs?.[0].report?.verification.state).toBe("passed");
 
     const active = register("cancel", { baseline: { root: "/workspace", files: new Map() } });
     deriveTaskStatusMock.mockResolvedValueOnce({ task_id: "cancel", status: "running" });
-    observeRun("cancel", "run-cancel");
-    await finishConfirmedCancellation("cancel");
+    observeRun(ports, "cancel", "run-cancel");
+    await finishConfirmedCancellation(ports, "cancel");
     expect(active.runs?.[0].reportReady).toBeUndefined();
-    await stopRunObservers();
+    await stopRunObservers(ports);
   });
 
   it("marks finalization unavailable when status requests repeatedly throw", async () => {
     vi.useFakeTimers();
     const task = register("poll-error", { baseline: { root: "/workspace", files: new Map() } });
-    clientForTaskMock.mockReturnValue({ client: {}, sessionId: "session-1" });
+    gatewayResolveMock.mockReturnValue({
+      sessionId: "session-1",
+      gateway: { assistantEntries: assistantEntriesMock },
+    });
     deriveTaskStatusMock.mockRejectedValue(new Error("poll failed"));
-    observeRun("poll-error", "run-poll-error");
+    observeRun(ports, "poll-error", "run-poll-error");
     await vi.advanceTimersByTimeAsync(3_000);
     expect(task.runs?.[0].report?.verification.state).toBe("unavailable");
     expect(task.runs?.[0].reportReady).toBe(true);
@@ -667,23 +707,23 @@ describe("run observer", () => {
       usage: usageWithoutDiagnostic(),
     });
     deriveTaskStatusMock.mockResolvedValue({ task_id: "shutdown-reported", status: "running" });
-    observeRun("shutdown-reported", "run-shutdown-reported");
-    await stopServerObservers("different-server");
+    observeRun(ports, "shutdown-reported", "run-shutdown-reported");
+    await stopServerObservers(ports, "different-server");
     expect(task.runs?.[0].reportReady).toBeUndefined();
-    await stopServerObservers("server-1");
+    await stopServerObservers(ports, "server-1");
     expect(task.runs?.[0].reportReady).toBe(true);
     expect(task.runs?.[0].report?.diagnostics).toContain("usage unavailable");
-    await stopServerObservers("server-1");
+    await stopServerObservers(ports, "server-1");
     task.runs = undefined;
-    await stopServerObservers("server-1");
+    await stopServerObservers(ports, "server-1");
   });
 
   it("skips removed tasks during shutdown observer cleanup", async () => {
     register("orphan", { baseline: { root: "/workspace", files: new Map() } });
     deriveTaskStatusMock.mockResolvedValue({ task_id: "orphan", status: "running" });
-    observeRun("orphan", "run-orphan");
+    observeRun(ports, "orphan", "run-orphan");
     removeTask("orphan");
-    await stopRunObservers();
+    await stopRunObservers(ports);
   });
 
   it("stops polling when a task is removed during an in-flight SDK status read", async () => {
@@ -696,7 +736,7 @@ describe("run observer", () => {
           resolveStatus = resolve;
         }),
     );
-    observeRun("orphan", "run-orphan");
+    observeRun(ports, "orphan", "run-orphan");
     removeTask("orphan");
     resolveStatus({ task_id: "orphan", status: "running" });
     await vi.advanceTimersByTimeAsync(1_000);
@@ -713,7 +753,7 @@ describe("run observer", () => {
           resolveStatus = resolve;
         }),
     );
-    observeRun("orphan", "run-orphan");
+    observeRun(ports, "orphan", "run-orphan");
     task.runs = [];
     resolveStatus({ task_id: "orphan", status: "running" });
     await vi.advanceTimersByTimeAsync(1_000);
@@ -724,9 +764,9 @@ describe("run observer", () => {
   it("stops polling when the task exists without any run history", async () => {
     const task = register("orphan-history");
     task.runs = undefined;
-    observeRun("orphan-history", "run-not-recorded");
+    observeRun(ports, "orphan-history", "run-not-recorded");
     expect(task.runs).toBeUndefined();
-    await stopRunObservers();
+    await stopRunObservers(ports);
   });
 
   it("finalizes a no-criteria cancellation even when its baseline is unavailable", async () => {
@@ -735,7 +775,7 @@ describe("run observer", () => {
     const run = task.runs?.[0];
     if (!run) throw new Error("test run registration failed");
     run.cancelledAt = Date.now();
-    await finishConfirmedCancellation("cancel");
+    await finishConfirmedCancellation(ports, "cancel");
     expect(run.report?.verification.state).toBe("not_requested");
     expect(run.report?.evidence.errors).toEqual(["initial read failed"]);
   });
@@ -746,7 +786,7 @@ describe("run observer", () => {
     const run = task.runs?.[0];
     if (!run) throw new Error("test run registration failed");
     run.cancelledAt = Date.now();
-    await finishConfirmedCancellation("cancel-defaults");
+    await finishConfirmedCancellation(ports, "cancel-defaults");
     expect(run.report?.diagnostics).toEqual(["workspace baseline unavailable"]);
     const withBaseline = register("cancel-defaults", {
       baseline: { root: "/workspace", files: new Map() },
@@ -754,7 +794,7 @@ describe("run observer", () => {
     const baselineRun = withBaseline.runs?.[0];
     if (!baselineRun) throw new Error("test run registration failed");
     baselineRun.cancelledAt = Date.now();
-    await finishConfirmedCancellation("cancel-defaults");
+    await finishConfirmedCancellation(ports, "cancel-defaults");
     expect(captureReportMock).toHaveBeenCalledWith(
       expect.objectContaining({ root: "/workspace" }),
       [],
@@ -780,8 +820,8 @@ describe("run observer", () => {
       workspaceLease: lease,
     });
     deriveTaskStatusMock.mockResolvedValue({ task_id: "shutdown-complete", status: "running" });
-    observeRun("shutdown-complete", "run-shutdown-complete");
-    await stopRunObservers();
+    observeRun(ports, "shutdown-complete", "run-shutdown-complete");
+    await stopRunObservers(ports);
     expect(task.runs?.[0].report?.verification.state).toBe("passed");
     expect(task.runs?.[0].result?.result).toBe("cached text");
     expect(releaseWorkspaceMock).toHaveBeenCalledWith(lease);
@@ -795,7 +835,7 @@ describe("run observer", () => {
       workspaceLease: lease,
       controller: new AbortController(),
     });
-    const drained = await stopRunObservers(17);
+    const drained = await stopRunObservers(ports, 17);
     expect(drained).toBe(false);
     expect(abortAndDrainMock).toHaveBeenCalledWith(task.runs?.[0].controller, 17);
     expect(task.runs?.[0].workspaceLease).toBe(lease);
@@ -814,7 +854,7 @@ describe("run observer", () => {
       workspaceLease: lease,
       controller: new AbortController(),
     });
-    const stopped = await stopServerObservers("server-1", 25);
+    const stopped = await stopServerObservers(ports, "server-1", 25);
     expect(stopped).toBe(false);
     expect(task.runs?.[0].workspaceLease).toBe(lease);
     expect(task.runs?.[0].report?.verification.state).toBe("unavailable");
@@ -899,7 +939,7 @@ describe("run observer persistence", () => {
       baseline: { root: "/workspace", files: new Map() },
     });
     claimRunFinalization("run-claimed-elsewhere");
-    observeRun("claimed-elsewhere", "run-claimed-elsewhere");
+    observeRun(ports, "claimed-elsewhere", "run-claimed-elsewhere");
     await vi.waitFor(() => expect(deriveTaskStatusMock).toHaveBeenCalledOnce());
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(task.runs?.[0].reportReady).toBeUndefined();
@@ -917,7 +957,7 @@ describe("run observer persistence", () => {
         report: fullUsageReport(),
       },
     });
-    observeRun("ledger", "run-ledger");
+    observeRun(ports, "ledger", "run-ledger");
     await waitForReady("ledger");
     expect(upsertUsageLedgerMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -950,7 +990,7 @@ describe("run observer persistence", () => {
         report: fullUsageReport(),
       },
     });
-    observeRun("ledger-clock", "run-ledger-clock");
+    observeRun(ports, "ledger-clock", "run-ledger-clock");
     await waitForReady("ledger-clock");
     expect(upsertUsageLedgerMock).toHaveBeenCalledWith(
       expect.objectContaining({ capturedAt: expect.any(Number) }),
@@ -972,7 +1012,7 @@ describe("run observer persistence", () => {
         report: fullUsageReport(),
       },
     });
-    observeRun("ledger-fail", "run-ledger-fail");
+    observeRun(ports, "ledger-fail", "run-ledger-fail");
     await waitForReady("ledger-fail");
     expect(task.runs?.[0].reportReady).toBe(true);
     expect(task.runs?.[0].result?.status).toBe("completed");
@@ -989,7 +1029,7 @@ describe("run observer persistence", () => {
         .prepare("SELECT COUNT(*) AS count FROM workspace_baselines WHERE run_id = ?")
         .get("run-baseline-cleanup") as { count: number };
     expect(count().count).toBe(1);
-    observeRun("baseline-cleanup", "run-baseline-cleanup");
+    observeRun(ports, "baseline-cleanup", "run-baseline-cleanup");
     await waitForReady("baseline-cleanup");
     expect(count().count).toBe(0);
     removeTask("baseline-cleanup");
@@ -1008,8 +1048,8 @@ describe("run observer persistence", () => {
       executionState: "completed",
       workspaceLease: Symbol("skip-server-lease"),
     });
-    await stopServerObservers("server-1");
-    await stopRunObservers();
+    await stopServerObservers(ports, "server-1");
+    await stopRunObservers(ports);
     expect(task.runs?.[0].report).toEqual(report());
     expect(serverTask.runs?.[0].report).toEqual(report());
     removeTask("shutdown-skip");

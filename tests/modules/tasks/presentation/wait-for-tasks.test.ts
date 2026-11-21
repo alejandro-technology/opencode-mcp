@@ -1,22 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { registerTask, removeTask } from "../../../src/modules/tasks/index.js";
-import { createFakeMcpServer } from "../../../src/test-utils/fake-mcp-server.js";
+import { registerTask, removeTask } from "../../../../src/modules/tasks/index.js";
+import { createFakeMcpServer } from "../../../../src/test-utils/fake-mcp-server.js";
 
-const clientForTaskMock = vi.fn();
+const resolveGatewayMock = vi.fn();
 const deriveTaskStatusMock = vi.fn();
 
-vi.mock("../../../src/modules/shared/opencode-client.js", () => ({
-  clientForTask: (...args: unknown[]) => clientForTaskMock(...args),
+vi.mock("../../../../src/modules/tasks/infrastructure/gateway.js", () => ({
+  resolveTaskGateway: (...args: unknown[]) => resolveGatewayMock(...args),
+}));
+vi.mock("../../../../src/modules/tasks/application/derive-status.js", () => ({
   deriveTaskStatus: (...args: unknown[]) => deriveTaskStatusMock(...args),
-  isTerminalTaskStatus: (status: string) =>
-    ["completed", "failed", "empty", "cancelled", "error"].includes(status),
 }));
 
-const { registerOpencodeWaitForTask } = await import("../../../src/modules/tools/wait_for_task.js");
+const { registerOpencodeWaitForTask } = await import(
+  "../../../../src/modules/tools/wait_for_task.js"
+);
 
 describe("opencode_wait_for_task", () => {
   beforeEach(() => {
-    clientForTaskMock.mockReset();
+    resolveGatewayMock.mockReset();
     deriveTaskStatusMock.mockReset();
     delete process.env.MCP_TOOL_TIMEOUT;
   });
@@ -33,7 +35,7 @@ describe("opencode_wait_for_task", () => {
   });
 
   it("returns not_found when any task cannot be resolved (fail-fast)", async () => {
-    clientForTaskMock.mockImplementation((id: string) => {
+    resolveGatewayMock.mockImplementation((id: string) => {
       if (id === "missing") return undefined;
       return { client: {}, sessionId: "s1" };
     });
@@ -101,7 +103,7 @@ describe("opencode_wait_for_task", () => {
         },
       ],
     });
-    clientForTaskMock.mockReturnValue(undefined);
+    resolveGatewayMock.mockReturnValue(undefined);
     const fake = createFakeMcpServer();
     registerOpencodeWaitForTask(fake.server);
     const payload = JSON.parse(
@@ -162,7 +164,7 @@ describe("opencode_wait_for_task", () => {
         },
       ],
     });
-    clientForTaskMock.mockReturnValue(undefined);
+    resolveGatewayMock.mockReturnValue(undefined);
     const fake = createFakeMcpServer();
     registerOpencodeWaitForTask(fake.server);
     const result = await fake.getHandler()({ task_ids: ["uncertain-wait"], until: "report" });
@@ -219,7 +221,7 @@ describe("opencode_wait_for_task", () => {
       currentRunId: "run-x",
       runs: [{ run_id: "run-x", message_id: "msg-x", startedAt: 1 }],
     });
-    clientForTaskMock.mockReturnValue({ client: {}, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: {} });
     deriveTaskStatusMock.mockImplementation(async (_c, _s, taskId) =>
       taskId === "diag-derive-message"
         ? { task_id: taskId, status: "empty", message: "turn had no work" }
@@ -291,7 +293,7 @@ describe("opencode_wait_for_task", () => {
         },
       ],
     });
-    clientForTaskMock.mockReturnValue(undefined);
+    resolveGatewayMock.mockReturnValue(undefined);
     const fake = createFakeMcpServer();
     registerOpencodeWaitForTask(fake.server);
     const payload = JSON.parse(
@@ -317,7 +319,7 @@ describe("opencode_wait_for_task", () => {
       currentRunId: "run-1",
       runs: [{ run_id: "run-1", message_id: "msg-1", startedAt: 1 }],
     });
-    clientForTaskMock.mockReturnValue({ client: {}, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: {} });
     deriveTaskStatusMock.mockResolvedValue({ task_id: "report-pending", status: "completed" });
     const fake = createFakeMcpServer();
     registerOpencodeWaitForTask(fake.server);
@@ -352,7 +354,7 @@ describe("opencode_wait_for_task", () => {
         },
       ],
     });
-    clientForTaskMock.mockReturnValue(undefined);
+    resolveGatewayMock.mockReturnValue(undefined);
     const fake = createFakeMcpServer();
     registerOpencodeWaitForTask(fake.server);
     const payload = JSON.parse(
@@ -371,7 +373,7 @@ describe("opencode_wait_for_task", () => {
 
   it("returns immediately when all tasks are already completed (all mode)", async () => {
     const client = {};
-    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: client });
     deriveTaskStatusMock
       .mockResolvedValueOnce({ task_id: "task-1", status: "completed" })
       .mockResolvedValueOnce({ task_id: "task-2", status: "completed" });
@@ -400,7 +402,7 @@ describe("opencode_wait_for_task", () => {
   });
 
   it.each(["empty", "cancelled"] as const)("treats %s as terminal in all mode", async (status) => {
-    clientForTaskMock.mockReturnValue({ client: {}, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: {} });
     deriveTaskStatusMock.mockResolvedValue({ task_id: "task-1", status });
     const fake = createFakeMcpServer();
     registerOpencodeWaitForTask(fake.server);
@@ -416,7 +418,7 @@ describe("opencode_wait_for_task", () => {
   it("polls multiple tasks until all complete (all mode after N polls)", async () => {
     vi.useFakeTimers();
     const client = {};
-    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: client });
     let callCount = 0;
     deriveTaskStatusMock.mockImplementation(async (_client, _sessionId, taskId) => {
       callCount++;
@@ -461,7 +463,7 @@ describe("opencode_wait_for_task", () => {
   it("returns early as soon as one task completes (any mode)", async () => {
     vi.useFakeTimers();
     const client = {};
-    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: client });
     deriveTaskStatusMock
       .mockResolvedValueOnce({ task_id: "task-1", status: "running" })
       .mockResolvedValueOnce({ task_id: "task-2", status: "running" })
@@ -499,7 +501,7 @@ describe("opencode_wait_for_task", () => {
   it("times out in all mode and returns current statuses with timed_out flag", async () => {
     vi.useFakeTimers();
     const client = {};
-    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: client });
     deriveTaskStatusMock.mockResolvedValue({ task_id: "task-1", status: "running" });
     const fake = createFakeMcpServer();
     registerOpencodeWaitForTask(fake.server);
@@ -532,7 +534,7 @@ describe("opencode_wait_for_task", () => {
   it("times out in any mode and returns current statuses with timed_out flag", async () => {
     vi.useFakeTimers();
     const client = {};
-    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: client });
     deriveTaskStatusMock.mockResolvedValue({ task_id: "task-1", status: "running" });
     const fake = createFakeMcpServer();
     registerOpencodeWaitForTask(fake.server);
@@ -564,7 +566,7 @@ describe("opencode_wait_for_task", () => {
 
   it("handles per-task SDK error as a finished task (marked with error status)", async () => {
     const client = {};
-    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: client });
     deriveTaskStatusMock.mockImplementation(async (_client, _sessionId, taskId) => {
       if (taskId === "task-2") {
         throw new Error("SDK error on task-2");
@@ -598,7 +600,7 @@ describe("opencode_wait_for_task", () => {
 
   it("clamps timeout_ms to the configured max and poll_interval_ms to the min", async () => {
     const client = {};
-    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: client });
     deriveTaskStatusMock.mockImplementation(async (_client, _sessionId, taskId) => {
       return { task_id: taskId, status: "completed" };
     });
@@ -622,7 +624,7 @@ describe("opencode_wait_for_task", () => {
 
   it("uses default timeout and poll interval when not provided", async () => {
     const client = {};
-    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: client });
     let callCount = 0;
     deriveTaskStatusMock.mockImplementation(async (_client, _sessionId, taskId) => {
       callCount++;
@@ -645,7 +647,7 @@ describe("opencode_wait_for_task", () => {
 
   it("defaults to 'all' mode when mode is not provided", async () => {
     const client = {};
-    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: client });
     deriveTaskStatusMock.mockImplementation(async (_client, _sessionId, taskId) => {
       return { task_id: taskId, status: "completed" };
     });
@@ -662,7 +664,7 @@ describe("opencode_wait_for_task", () => {
 
   it("handles deriveTaskStatus rejection as per-task error (not outer error)", async () => {
     const client = {};
-    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: client });
     deriveTaskStatusMock.mockImplementation(async () => {
       throw new Error("network error");
     });
@@ -683,7 +685,7 @@ describe("opencode_wait_for_task", () => {
 
   it("handles deriveTaskStatus rejection with non-Error value as per-task error", async () => {
     const client = {};
-    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: client });
     deriveTaskStatusMock.mockImplementation(async () => {
       throw "unexpected";
     });
@@ -704,7 +706,7 @@ describe("opencode_wait_for_task", () => {
   it("handles mixed task statuses across multiple polls (any mode)", async () => {
     vi.useFakeTimers();
     const client = {};
-    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: client });
     deriveTaskStatusMock
       .mockResolvedValueOnce({ task_id: "task-1", status: "running" })
       .mockResolvedValueOnce({ task_id: "task-2", status: "failed", error: "FAILED" })
@@ -734,7 +736,7 @@ describe("opencode_wait_for_task", () => {
   it("skips re-polling a task that already finished on a prior iteration", async () => {
     vi.useFakeTimers();
     const client = {};
-    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: client });
     deriveTaskStatusMock.mockImplementation(async (_client, _sessionId, taskId) => {
       if (taskId === "task-1") {
         return { task_id: "task-1", status: "completed" };
@@ -772,7 +774,7 @@ describe("opencode_wait_for_task", () => {
     process.env.MCP_TOOL_TIMEOUT = "1000";
     vi.useFakeTimers();
     const client = {};
-    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: client });
     deriveTaskStatusMock.mockResolvedValue({ task_id: "task-1", status: "running" });
     const fake = createFakeMcpServer();
     registerOpencodeWaitForTask(fake.server);
@@ -794,7 +796,7 @@ describe("opencode_wait_for_task", () => {
 
   it("aborts a stuck status read at the total wait deadline", async () => {
     vi.useFakeTimers();
-    clientForTaskMock.mockReturnValue({ client: {}, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: {} });
     deriveTaskStatusMock.mockImplementation((_client, _sessionId, _taskId, options) => {
       expect(options.signal).toBeInstanceOf(AbortSignal);
       return new Promise(() => {});
@@ -815,7 +817,7 @@ describe("opencode_wait_for_task", () => {
   it("skips progress enrichment when the timeout leaves no request budget", async () => {
     vi.useFakeTimers();
     const client = {};
-    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: client });
     deriveTaskStatusMock.mockResolvedValue({
       task_id: "task-1",
       status: "running",
@@ -854,7 +856,7 @@ describe("opencode_wait_for_task", () => {
 
   it("aborts a hanging mode:any progress enrichment at the original deadline", async () => {
     vi.useFakeTimers();
-    clientForTaskMock.mockReturnValue({ client: {}, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: {} });
     let enrichmentSignal: AbortSignal | undefined;
     deriveTaskStatusMock.mockImplementation(async (_client, _sessionId, taskId, options) => {
       if (taskId === "task-1") return { task_id: taskId, status: "completed" };
@@ -894,7 +896,7 @@ describe("opencode_wait_for_task", () => {
   it("keeps polling with progress but adds no enrichment request after the timeout", async () => {
     vi.useFakeTimers();
     const client = {};
-    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: client });
     const includeProgressCalls: Array<boolean | undefined> = [];
     deriveTaskStatusMock.mockImplementation(async (_client, _sessionId, taskId, options) => {
       includeProgressCalls.push(options?.includeProgress);
@@ -920,7 +922,7 @@ describe("opencode_wait_for_task", () => {
 
   it("includes running progress by default without include_progress", async () => {
     vi.useFakeTimers();
-    clientForTaskMock.mockReturnValue({ client: {}, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: {} });
     deriveTaskStatusMock.mockImplementation(async (_client, _sessionId, taskId, options) => ({
       task_id: taskId,
       status: "running",
@@ -956,7 +958,7 @@ describe("opencode_wait_for_task", () => {
 
   it("omits progress when include_progress is false", async () => {
     vi.useFakeTimers();
-    clientForTaskMock.mockReturnValue({ client: {}, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: {} });
     deriveTaskStatusMock.mockImplementation(async (_client, _sessionId, taskId) => ({
       task_id: taskId,
       status: "running",
@@ -991,7 +993,7 @@ describe("opencode_wait_for_task", () => {
 
   it("falls back to the last observed status when progress enrichment fails", async () => {
     const client = {};
-    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: client });
     deriveTaskStatusMock.mockImplementation(async (_client, _sessionId, taskId) => {
       if (taskId === "task-1") return { task_id: taskId, status: "completed" };
       const task2Calls = deriveTaskStatusMock.mock.calls.filter(
@@ -1025,7 +1027,7 @@ describe("opencode_wait_for_task", () => {
   it("enriches unfinished tasks in mode 'any' when include_progress is true", async () => {
     vi.useFakeTimers();
     const client = {};
-    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({ sessionId: "s1", gateway: client });
     deriveTaskStatusMock.mockImplementation(async (_client, _sessionId, taskId, options) => {
       if (taskId === "task-1") return { task_id: "task-1", status: "completed" };
       if (options?.includeProgress) {

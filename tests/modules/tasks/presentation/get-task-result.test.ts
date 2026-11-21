@@ -2,46 +2,43 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetDbForTests } from "../../../src/modules/shared/db/index.js";
+import { resetDbForTests } from "../../../../src/modules/shared/db/index.js";
 import {
   CANCELLED_TASK_MESSAGE,
   EMPTY_TURN_MESSAGE,
-} from "../../../src/modules/shared/opencode-client.js";
+} from "../../../../src/modules/tasks/domain/status.js";
 import {
   getTask,
   registerTask,
   removeTask,
   resetTaskRegistryForTests,
-} from "../../../src/modules/tasks/index.js";
-import { buildExecutionUsage } from "../../../src/modules/usage/domain/execution-usage.js";
-import { createFakeMcpServer } from "../../../src/test-utils/fake-mcp-server.js";
+} from "../../../../src/modules/tasks/index.js";
+import { buildExecutionUsage } from "../../../../src/modules/usage/domain/execution-usage.js";
+import { createFakeMcpServer } from "../../../../src/test-utils/fake-mcp-server.js";
 
-const clientForTaskMock = vi.fn();
+const resolveGatewayMock = vi.fn();
 const assistantEntriesMock = vi.fn();
 
-// Only the transport-facing helpers are stubbed; buildProgress / hasWork /
-// sessionParts / EMPTY_TURN_MESSAGE stay real so the evidence payload is
+// Only the transport-facing seam is stubbed; buildProgress / hasWork /
+// sessionParts / the message constants stay real so the evidence payload is
 // asserted end to end.
-vi.mock("../../../src/modules/shared/opencode-client.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/modules/shared/opencode-client.js")>()),
-  clientForTask: (...args: unknown[]) => clientForTaskMock(...args),
-  assistantEntries: (...args: unknown[]) => assistantEntriesMock(...args),
-  currentRunEntries: (...args: unknown[]) => assistantEntriesMock(...args),
+vi.mock("../../../../src/modules/tasks/infrastructure/gateway.js", () => ({
+  resolveTaskGateway: (...args: unknown[]) => resolveGatewayMock(...args),
 }));
 
 const { registerOpencodeGetTaskResult } = await import(
-  "../../../src/modules/tools/get_task_result.js"
+  "../../../../src/modules/tools/get_task_result.js"
 );
 
 describe("opencode_get_task_result", () => {
   beforeEach(() => {
-    clientForTaskMock.mockReset();
+    resolveGatewayMock.mockReset();
     assistantEntriesMock.mockReset();
     removeTask("task-1");
   });
 
   it("returns not_found when the task cannot be resolved", async () => {
-    clientForTaskMock.mockReturnValue(undefined);
+    resolveGatewayMock.mockReturnValue(undefined);
     const fake = createFakeMcpServer();
     registerOpencodeGetTaskResult(fake.server);
     const handler = fake.getHandler();
@@ -128,7 +125,7 @@ describe("opencode_get_task_result", () => {
         },
       ],
     });
-    clientForTaskMock.mockReturnValue(undefined);
+    resolveGatewayMock.mockReturnValue(undefined);
     const fake = createFakeMcpServer();
     registerOpencodeGetTaskResult(fake.server);
     const payload = JSON.parse(
@@ -143,7 +140,7 @@ describe("opencode_get_task_result", () => {
       changes: [{ path: "old.txt", change: "created" }],
       usage: oldUsage,
     });
-    expect(clientForTaskMock).not.toHaveBeenCalled();
+    expect(resolveGatewayMock).not.toHaveBeenCalled();
     const repeated = JSON.parse(
       (await fake.getHandler()({ task_id: "task-1", run_id: "run-old" })).content[0].text,
     );
@@ -226,7 +223,10 @@ describe("opencode_get_task_result", () => {
     const missing = await handler({ task_id: "task-1", run_id: "unknown" });
     expect(JSON.parse(missing.content[0].text).status).toBe("run_not_found");
 
-    clientForTaskMock.mockReturnValue({ client: {}, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({
+      sessionId: "s1",
+      gateway: { assistantEntries: assistantEntriesMock },
+    });
     assistantEntriesMock.mockRejectedValueOnce(new Error("backend read failed"));
     const failed = JSON.parse((await handler({ task_id: "task-1" })).content[0].text);
     expect(failed).toMatchObject({
@@ -254,7 +254,7 @@ describe("opencode_get_task_result", () => {
         },
       ],
     });
-    clientForTaskMock.mockReturnValue(undefined);
+    resolveGatewayMock.mockReturnValue(undefined);
     const fake = createFakeMcpServer();
     registerOpencodeGetTaskResult(fake.server);
     const payload = JSON.parse((await fake.getHandler()({ task_id: "task-1" })).content[0].text);
@@ -292,7 +292,7 @@ describe("opencode_get_task_result", () => {
         },
       ],
     });
-    clientForTaskMock.mockReturnValue(undefined);
+    resolveGatewayMock.mockReturnValue(undefined);
     const fake = createFakeMcpServer();
     registerOpencodeGetTaskResult(fake.server);
     const payload = JSON.parse((await fake.getHandler()({ task_id: "task-1" })).content[0].text);
@@ -312,7 +312,7 @@ describe("opencode_get_task_result", () => {
       currentRunId: "current",
       runs: [{ run_id: "current", message_id: "msg-current", startedAt: 1 }],
     });
-    clientForTaskMock.mockReturnValue(undefined);
+    resolveGatewayMock.mockReturnValue(undefined);
     const fake = createFakeMcpServer();
     registerOpencodeGetTaskResult(fake.server);
     const payload = JSON.parse((await fake.getHandler()({ task_id: "task-1" })).content[0].text);
@@ -330,7 +330,10 @@ describe("opencode_get_task_result", () => {
       currentRunId: "current",
       runs: [{ run_id: "current", message_id: "msg-current", startedAt: 1, reportReady: true }],
     });
-    clientForTaskMock.mockReturnValue({ client: {}, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({
+      sessionId: "s1",
+      gateway: { assistantEntries: assistantEntriesMock },
+    });
     assistantEntriesMock.mockResolvedValue([
       {
         info: {
@@ -363,7 +366,10 @@ describe("opencode_get_task_result", () => {
       currentRunId: "run-2",
       runs: [{ run_id: "run-2", message_id: "msg-2", startedAt: 2 }],
     });
-    clientForTaskMock.mockReturnValue({ client: {}, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({
+      sessionId: "s1",
+      gateway: { assistantEntries: assistantEntriesMock },
+    });
     assistantEntriesMock.mockResolvedValue([
       {
         info: {
@@ -422,7 +428,10 @@ describe("opencode_get_task_result", () => {
   });
 
   it("returns pending with a null result when there is no assistant entry", async () => {
-    clientForTaskMock.mockReturnValue({ client: {}, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({
+      sessionId: "s1",
+      gateway: { assistantEntries: assistantEntriesMock },
+    });
     assistantEntriesMock.mockResolvedValue([]);
     const fake = createFakeMcpServer();
     registerOpencodeGetTaskResult(fake.server);
@@ -439,7 +448,10 @@ describe("opencode_get_task_result", () => {
   });
 
   it("returns failed when the assistant entry has an error", async () => {
-    clientForTaskMock.mockReturnValue({ client: {}, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({
+      sessionId: "s1",
+      gateway: { assistantEntries: assistantEntriesMock },
+    });
     assistantEntriesMock.mockResolvedValue([
       {
         info: { error: { name: "OOPS" }, time: {} },
@@ -462,7 +474,10 @@ describe("opencode_get_task_result", () => {
   });
 
   it("returns running with a null result when not completed yet", async () => {
-    clientForTaskMock.mockReturnValue({ client: {}, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({
+      sessionId: "s1",
+      gateway: { assistantEntries: assistantEntriesMock },
+    });
     assistantEntriesMock.mockResolvedValue([{ info: { time: {} }, parts: [] }]);
     const fake = createFakeMcpServer();
     registerOpencodeGetTaskResult(fake.server);
@@ -479,7 +494,10 @@ describe("opencode_get_task_result", () => {
   });
 
   it("returns the joined text plus side-effect evidence for a real turn", async () => {
-    clientForTaskMock.mockReturnValue({ client: {}, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({
+      sessionId: "s1",
+      gateway: { assistantEntries: assistantEntriesMock },
+    });
     assistantEntriesMock.mockResolvedValue([
       {
         info: { time: { completed: 123 } },
@@ -515,7 +533,10 @@ describe("opencode_get_task_result", () => {
   });
 
   it("returns empty, not completed, when the finished turn produced nothing", async () => {
-    clientForTaskMock.mockReturnValue({ client: {}, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({
+      sessionId: "s1",
+      gateway: { assistantEntries: assistantEntriesMock },
+    });
     assistantEntriesMock.mockResolvedValue([{ info: { time: { completed: 123 } }, parts: [] }]);
     const fake = createFakeMcpServer();
     registerOpencodeGetTaskResult(fake.server);
@@ -539,7 +560,10 @@ describe("opencode_get_task_result", () => {
   });
 
   it("treats a whitespace-only finished turn as empty", async () => {
-    clientForTaskMock.mockReturnValue({ client: {}, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({
+      sessionId: "s1",
+      gateway: { assistantEntries: assistantEntriesMock },
+    });
     assistantEntriesMock.mockResolvedValue([
       {
         info: { time: { completed: 123 } },
@@ -556,7 +580,10 @@ describe("opencode_get_task_result", () => {
   });
 
   it("reports completed with zero files_touched when a turn only ran read-only tools", async () => {
-    clientForTaskMock.mockReturnValue({ client: {}, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({
+      sessionId: "s1",
+      gateway: { assistantEntries: assistantEntriesMock },
+    });
     assistantEntriesMock.mockResolvedValue([
       {
         info: { time: { completed: 123 } },
@@ -583,7 +610,10 @@ describe("opencode_get_task_result", () => {
   });
 
   it("collects evidence from earlier turns, not just the final one", async () => {
-    clientForTaskMock.mockReturnValue({ client: {}, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({
+      sessionId: "s1",
+      gateway: { assistantEntries: assistantEntriesMock },
+    });
     // The real shape: the agent edits in earlier turns, then closes with "DONE".
     assistantEntriesMock.mockResolvedValue([
       {
@@ -623,7 +653,10 @@ describe("opencode_get_task_result", () => {
       sessionId: "s1",
       cancelledAt: Date.now(),
     });
-    clientForTaskMock.mockReturnValue({ client: {}, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({
+      sessionId: "s1",
+      gateway: { assistantEntries: assistantEntriesMock },
+    });
     assistantEntriesMock.mockResolvedValue([
       {
         info: { time: { completed: 1 } },
@@ -656,7 +689,10 @@ describe("opencode_get_task_result", () => {
       sessionId: "s1",
       cancelledAt: Date.now(),
     });
-    clientForTaskMock.mockReturnValue({ client: {}, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({
+      sessionId: "s1",
+      gateway: { assistantEntries: assistantEntriesMock },
+    });
     assistantEntriesMock.mockResolvedValue([]);
     const fake = createFakeMcpServer();
     registerOpencodeGetTaskResult(fake.server);
@@ -668,8 +704,37 @@ describe("opencode_get_task_result", () => {
     removeTask("task-1");
   });
 
+  it("treats a text part without text content as an empty completed result", async () => {
+    registerTask({ taskId: "task-1", serverId: "srv", sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({
+      sessionId: "s1",
+      gateway: { assistantEntries: assistantEntriesMock },
+    });
+    assistantEntriesMock.mockResolvedValue([
+      { info: { time: { completed: 1 } }, parts: [{ type: "text" }] },
+      {
+        info: { time: { completed: 2 } },
+        parts: [
+          { type: "text" },
+          { type: "tool", tool: "read", state: { status: "completed", input: {} } },
+        ],
+      },
+    ]);
+    const fake = createFakeMcpServer();
+    registerOpencodeGetTaskResult(fake.server);
+
+    const payload = JSON.parse((await fake.getHandler()({ task_id: "task-1" })).content[0].text);
+
+    expect(payload.status).toBe("completed");
+    expect(payload.result).toBe("");
+    removeTask("task-1");
+  });
+
   it("returns an error result when the client throws an Error", async () => {
-    clientForTaskMock.mockReturnValue({ client: {}, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({
+      sessionId: "s1",
+      gateway: { assistantEntries: assistantEntriesMock },
+    });
     assistantEntriesMock.mockRejectedValue(new Error("network fail"));
     const fake = createFakeMcpServer();
     registerOpencodeGetTaskResult(fake.server);
@@ -687,7 +752,10 @@ describe("opencode_get_task_result", () => {
   });
 
   it("returns an error result when the client throws a non-Error value", async () => {
-    clientForTaskMock.mockReturnValue({ client: {}, sessionId: "s1" });
+    resolveGatewayMock.mockReturnValue({
+      sessionId: "s1",
+      gateway: { assistantEntries: assistantEntriesMock },
+    });
     assistantEntriesMock.mockRejectedValue("weird");
     const fake = createFakeMcpServer();
     registerOpencodeGetTaskResult(fake.server);
@@ -761,7 +829,7 @@ describe("durable result after restart", () => {
     });
     resetTaskRegistryForTests();
     resetDbForTests();
-    clientForTaskMock.mockReturnValue(undefined);
+    resolveGatewayMock.mockReturnValue(undefined);
     const fake = createFakeMcpServer();
     registerOpencodeGetTaskResult(fake.server);
     const handler = fake.getHandler();
@@ -814,7 +882,7 @@ describe("cancelled results without a backend", () => {
         },
       ],
     });
-    clientForTaskMock.mockReturnValue(undefined);
+    resolveGatewayMock.mockReturnValue(undefined);
     const fake = createFakeMcpServer();
     registerOpencodeGetTaskResult(fake.server);
     const handler = fake.getHandler();

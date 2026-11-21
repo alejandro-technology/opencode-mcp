@@ -20,7 +20,12 @@ import type {
 import { quotaByModelId } from "./domain/quota.js";
 import { goCredentials } from "./infrastructure/go-credentials.js";
 import { goQuotaEndpoints } from "./infrastructure/go-endpoints.js";
-import { getRollingUsageSummary, type RollingUsageSummary } from "./infrastructure/usage-ledger.js";
+import {
+  getRollingUsageSummary,
+  type RollingUsageSummary,
+  type UsageLedgerEntry,
+  upsertUsageLedger,
+} from "./infrastructure/usage-ledger.js";
 import { getCacheTtlMs, usageSnapshotStore } from "./infrastructure/usage-snapshot-store.js";
 import { formatTierGuide, formatUsageLimits } from "./presentation/usage-limits-format.js";
 
@@ -46,6 +51,13 @@ export type {
   ModelQuota,
   QuotaTier,
   RollingUsageSummary,
+  UsageLedgerEntry,
   UsageLimits,
 };
-export { formatTierGuide, formatUsageLimits, getRollingUsageSummary, quotaByModelId };
+export {
+  formatTierGuide,
+  formatUsageLimits,
+  getRollingUsageSummary,
+  quotaByModelId,
+  upsertUsageLedger,
+};
