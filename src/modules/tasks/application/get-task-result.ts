@@ -81,8 +81,8 @@ export async function getTaskResult(
       return error({
         task_id,
         status: "not_found",
-        // Same text as shared/mcp-result.unknownTaskHint(); kept local so this
-        // application module stays free of legacy imports.
+        // Frozen legacy remediation text (was shared/mcp-result.unknownTaskHint, now
+        // removed); kept local so this application module stays free of legacy imports.
         message:
           "unknown task_id; only ids returned by opencode_start_task or opencode_continue_task are trackable (the MCP process does not persist tasks across restarts)",
       });

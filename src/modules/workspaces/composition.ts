@@ -55,11 +55,18 @@ const workspacePorts: WorkspacePorts = {
   },
 };
 
-/** Wired cleanup task port; exported for direct branch coverage in tests. */
+/**
+ * Wired cleanup task port; exported for direct branch coverage in tests.
+ *
+ * The task-registry functions are dereferenced lazily: since Fase 6C the tasks
+ * composition binds its workspace ports through this facade, so evaluation can
+ * reach here while the tasks facade is still mid-cycle; live bindings are
+ * resolved at call time instead of being captured eagerly.
+ */
 export const cleanupTaskRegistry = {
-  reserveDispatch: reserveTaskDispatch,
-  releaseDispatch: releaseTaskDispatch,
-  get: getTask,
+  reserveDispatch: (taskId: string) => reserveTaskDispatch(taskId),
+  releaseDispatch: (taskId: string) => releaseTaskDispatch(taskId),
+  get: (taskId: string) => getTask(taskId),
   setWorkspace: (taskId: string, metadata: WorkspaceMetadata | undefined) => {
     const task = getTask(taskId);
     if (task && metadata) task.workspace = metadata;

@@ -8,32 +8,56 @@ import {
   releaseTaskDispatch,
   removeTask,
   reserveTaskDispatch,
-} from "../../../src/modules/tasks/index.js";
-import { releaseWorkspace, reserveWorkspace } from "../../../src/modules/verification/index.js";
-import { createFakeMcpServer } from "../../../src/test-utils/fake-mcp-server.js";
+} from "../../../../src/modules/tasks/index.js";
+import { releaseWorkspace, reserveWorkspace } from "../../../../src/modules/verification/index.js";
+import { createFakeMcpServer } from "../../../../src/test-utils/fake-mcp-server.js";
 
-const clientForTaskMock = vi.fn();
+const resolveTaskSessionGatewayMock = vi.fn();
+const dispatchPromptMock = vi.fn();
 
-vi.mock("../../../src/modules/shared/opencode-client.js", () => ({
-  clientForTask: (...args: unknown[]) => clientForTaskMock(...args),
+vi.mock(
+  "../../../../src/modules/tasks/infrastructure/dispatch-gateway.js",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../../src/modules/tasks/infrastructure/dispatch-gateway.js")
+    >()),
+    resolveTaskSessionGateway: (...args: unknown[]) => resolveTaskSessionGatewayMock(...args),
+  }),
+);
+vi.mock("../../../../src/modules/tasks/infrastructure/run-observer.js", () => ({
+  claimRunFinalization: vi.fn(),
+  finishConfirmedCancellation: vi.fn(),
+  observeRun: vi.fn(),
+  persistRunState: vi.fn(),
+  resetRunObserversForTests: vi.fn(),
+  stopRunObservers: vi.fn(),
+  stopServerObservers: vi.fn(),
+  writeFinalizedRun: vi.fn(),
 }));
-vi.mock("../../../src/modules/shared/run-observer.js", () => ({ observeRun: vi.fn() }));
 
 const { registerOpencodeContinueTask } = await import(
-  "../../../src/modules/tools/continue_task.js"
+  "../../../../src/modules/tasks/presentation/mcp/continue-task.js"
 );
 
 describe("opencode_continue_task", () => {
   beforeEach(() => {
-    clientForTaskMock.mockReset();
+    resolveTaskSessionGatewayMock.mockReset();
+    dispatchPromptMock.mockReset();
     removeTask("task-1");
     registerTask({ taskId: "task-1", serverId: "srv-1", sessionId: "session-1" });
   });
 
   afterEach(() => removeTask("task-1"));
 
+  function resolveToSession() {
+    resolveTaskSessionGatewayMock.mockReturnValue({
+      sessionId: "session-1",
+      gateway: { dispatchPrompt: dispatchPromptMock },
+    });
+  }
+
   it("returns task_not_found when the task cannot be resolved", async () => {
-    clientForTaskMock.mockReturnValue(undefined);
+    resolveTaskSessionGatewayMock.mockReturnValue(undefined);
     const fake = createFakeMcpServer();
     registerOpencodeContinueTask(fake.server);
     const handler = fake.getHandler();
@@ -56,23 +80,18 @@ describe("opencode_continue_task", () => {
     });
   });
 
-  it("does not dispatch when the resolved client has no task record", async () => {
+  it("does not dispatch when the resolved gateway has no task record", async () => {
     removeTask("task-1");
-    clientForTaskMock.mockReturnValue({
-      client: { session: { promptAsync: vi.fn() } },
-      sessionId: "session-1",
-    });
+    resolveToSession();
     const fake = createFakeMcpServer();
     registerOpencodeContinueTask(fake.server);
     const result = await fake.getHandler()({ task_id: "task-1", prompt: "orphaned task" });
     expect(JSON.parse(result.content[0].text).status).toBe("task_not_found");
+    expect(dispatchPromptMock).not.toHaveBeenCalled();
   });
 
   it("rejects concurrent dispatch reservations for the same task", async () => {
-    clientForTaskMock.mockReturnValue({
-      client: { session: { promptAsync: vi.fn() } },
-      sessionId: "session-1",
-    });
+    resolveToSession();
     reserveTaskDispatch("task-1");
     const fake = createFakeMcpServer();
     registerOpencodeContinueTask(fake.server);
@@ -82,10 +101,7 @@ describe("opencode_continue_task", () => {
   });
 
   it("returns invalid_model when model is malformed", async () => {
-    clientForTaskMock.mockReturnValue({
-      client: { session: { promptAsync: vi.fn() } },
-      sessionId: "s1",
-    });
+    resolveToSession();
     const fake = createFakeMcpServer();
     registerOpencodeContinueTask(fake.server);
     const handler = fake.getHandler();
@@ -115,10 +131,7 @@ describe("opencode_continue_task", () => {
       currentRunId: "old-run",
       runs: [{ run_id: "old-run", message_id: "msg-old", startedAt: 1, reportReady: false }],
     });
-    clientForTaskMock.mockReturnValue({
-      client: { session: { promptAsync: vi.fn() } },
-      sessionId: "session-1",
-    });
+    resolveToSession();
     const fake = createFakeMcpServer();
     registerOpencodeContinueTask(fake.server);
     const result = await fake.getHandler()({ task_id: "task-1", prompt: "next" });
@@ -147,10 +160,7 @@ describe("opencode_continue_task", () => {
       currentRunId: "old-run",
       runs: [{ run_id: "old-run", message_id: "msg-old", startedAt: 1, ...run }],
     });
-    clientForTaskMock.mockReturnValue({
-      client: { session: { promptAsync: vi.fn() } },
-      sessionId: "session-1",
-    });
+    resolveToSession();
     const fake = createFakeMcpServer();
     registerOpencodeContinueTask(fake.server);
     const result = await fake.getHandler()({ task_id: "task-1", prompt: "next" });
@@ -161,10 +171,7 @@ describe("opencode_continue_task", () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "continue-lease-"));
     registerTask({ taskId: "task-1", serverId: "srv-1", sessionId: "session-1", directory });
     const lease = await reserveWorkspace(directory, true);
-    clientForTaskMock.mockReturnValue({
-      client: { session: { promptAsync: vi.fn() } },
-      sessionId: "session-1",
-    });
+    resolveToSession();
     const fake = createFakeMcpServer();
     registerOpencodeContinueTask(fake.server);
     const result = await fake.getHandler()({ task_id: "task-1", prompt: "ordinary writer" });
@@ -178,11 +185,8 @@ describe("opencode_continue_task", () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "continue-baseline-"));
     await writeFile(path.join(directory, "oversized.bin"), Buffer.alloc(32 * 1024 * 1024 + 1));
     registerTask({ taskId: "task-1", serverId: "srv-1", sessionId: "session-1", directory });
-    const promptAsync = vi.fn().mockResolvedValue({});
-    clientForTaskMock.mockReturnValue({
-      client: { session: { promptAsync } },
-      sessionId: "session-1",
-    });
+    dispatchPromptMock.mockResolvedValue({ state: "accepted" });
+    resolveToSession();
     const fake = createFakeMcpServer();
     registerOpencodeContinueTask(fake.server);
     const result = await fake.getHandler()({
@@ -193,19 +197,15 @@ describe("opencode_continue_task", () => {
     expect(JSON.parse(result.content[0].text).status).toBe("pending");
     expect(getTask("task-1")?.runs?.at(-1)?.baselineRoot).toBe(directory);
     expect(getTask("task-1")?.runs?.at(-1)?.baselineError).toContain("file inventory exceeded");
-    expect(promptAsync).toHaveBeenCalledOnce();
+    expect(dispatchPromptMock).toHaveBeenCalledOnce();
     await rm(directory, { recursive: true, force: true });
   });
 
   it("retains a provisional workspace lease after ambiguous continuation dispatch", async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "continue-rollback-"));
     registerTask({ taskId: "task-1", serverId: "srv-1", sessionId: "session-1", directory });
-    clientForTaskMock.mockReturnValue({
-      client: {
-        session: { promptAsync: vi.fn().mockRejectedValue(new Error("dispatch rejected")) },
-      },
-      sessionId: "session-1",
-    });
+    dispatchPromptMock.mockResolvedValue({ state: "uncertain", error: "dispatch rejected" });
+    resolveToSession();
     const fake = createFakeMcpServer();
     registerOpencodeContinueTask(fake.server);
     const result = await fake.getHandler()({
@@ -229,16 +229,8 @@ describe("opencode_continue_task", () => {
   });
 
   it("rolls back a definitively rejected continuation run", async () => {
-    clientForTaskMock.mockReturnValue({
-      client: {
-        session: {
-          promptAsync: vi
-            .fn()
-            .mockResolvedValue({ error: { message: "bad prompt" }, response: { status: 400 } }),
-        },
-      },
-      sessionId: "session-1",
-    });
+    dispatchPromptMock.mockResolvedValue({ state: "rejected", status: 400, error: "bad prompt" });
+    resolveToSession();
     const fake = createFakeMcpServer();
     registerOpencodeContinueTask(fake.server);
     const result = await fake.getHandler()({ task_id: "task-1", prompt: "reject this" });
@@ -250,20 +242,35 @@ describe("opencode_continue_task", () => {
     expect(getTask("task-1")?.currentRunId).toBeUndefined();
   });
 
+  it("releases the run's workspace lease when a rejected continuation rolls back", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "continue-rejected-lease-"));
+    registerTask({ taskId: "task-1", serverId: "srv-1", sessionId: "session-1", directory });
+    dispatchPromptMock.mockResolvedValue({ state: "rejected", status: 400, error: "bad prompt" });
+    resolveToSession();
+    const fake = createFakeMcpServer();
+    registerOpencodeContinueTask(fake.server);
+    const result = await fake.getHandler()({
+      task_id: "task-1",
+      prompt: "reject with lease",
+      checks: [{ executable: "node", argv: [] }],
+    });
+    expect(JSON.parse(result.content[0].text)).toMatchObject({ status: "prompt_rejected" });
+    expect(getTask("task-1")?.runs).toEqual([]);
+    const released = await reserveWorkspace(directory, true);
+    expect(released).toBeDefined();
+    if (!released) throw new Error("expected rollback to release the run's workspace lease");
+    releaseWorkspace(released);
+    await rm(directory, { recursive: true, force: true });
+  });
+
   it("keeps task metadata if removal is requested during accepted dispatch", async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "continue-disappeared-"));
     registerTask({ taskId: "task-1", serverId: "srv-1", sessionId: "session-1", directory });
-    clientForTaskMock.mockReturnValue({
-      client: {
-        session: {
-          promptAsync: vi.fn().mockImplementation(async () => {
-            removeTask("task-1");
-            return {};
-          }),
-        },
-      },
-      sessionId: "session-1",
+    dispatchPromptMock.mockImplementation(async () => {
+      removeTask("task-1");
+      return { state: "accepted" };
     });
+    resolveToSession();
     const fake = createFakeMcpServer();
     registerOpencodeContinueTask(fake.server);
     const result = await fake.getHandler()({ task_id: "task-1", prompt: "registry race" });
@@ -279,24 +286,21 @@ describe("opencode_continue_task", () => {
 
   it("normalizes non-Error baseline capture failures on continuation", async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "continue-baseline-raw-"));
-    vi.doMock("../../../src/modules/verification/index.js", async (importOriginal) => ({
-      ...(await importOriginal<typeof import("../../../src/modules/verification/index.js")>()),
+    vi.doMock("../../../../src/modules/verification/index.js", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("../../../../src/modules/verification/index.js")>()),
       captureWorkspace: vi.fn().mockRejectedValue("raw continuation inventory error"),
     }));
     vi.resetModules();
-    const taskRegistry = await import("../../../src/modules/tasks/index.js");
+    const taskRegistry = await import("../../../../src/modules/tasks/index.js");
     taskRegistry.registerTask({
       taskId: "task-1",
       serverId: "srv-1",
       sessionId: "session-1",
       directory,
     });
-    const promptAsync = vi.fn().mockResolvedValue({});
-    clientForTaskMock.mockReturnValue({
-      client: { session: { promptAsync } },
-      sessionId: "session-1",
-    });
-    const mod = await import("../../../src/modules/tools/continue_task.js");
+    dispatchPromptMock.mockResolvedValue({ state: "accepted" });
+    resolveToSession();
+    const mod = await import("../../../../src/modules/tasks/presentation/mcp/continue-task.js");
     const fake = createFakeMcpServer();
     mod.registerOpencodeContinueTask(fake.server);
     const result = await fake.getHandler()({
@@ -311,13 +315,13 @@ describe("opencode_continue_task", () => {
     );
     taskRegistry.removeTask("task-1");
     await rm(directory, { recursive: true, force: true });
-    vi.doUnmock("../../../src/modules/verification/index.js");
+    vi.doUnmock("../../../../src/modules/verification/index.js");
     vi.resetModules();
   });
 
   it("releases a provisional lease if run metadata allocation fails before dispatch", async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "continue-provisional-rollback-"));
-    const randomUUID = vi
+    const runId = vi
       .fn()
       .mockImplementationOnce(() => {
         throw new Error("run id allocation failed");
@@ -325,21 +329,27 @@ describe("opencode_continue_task", () => {
       .mockImplementationOnce(() => {
         throw "raw run id failure";
       });
-    vi.doMock("node:crypto", () => ({ randomUUID }));
+    vi.doMock(
+      "../../../../src/modules/tasks/infrastructure/dispatch-gateway.js",
+      async (importOriginal) => ({
+        ...(await importOriginal<
+          typeof import("../../../../src/modules/tasks/infrastructure/dispatch-gateway.js")
+        >()),
+        resolveTaskSessionGateway: (...args: unknown[]) => resolveTaskSessionGatewayMock(...args),
+        dispatchIds: { messageId: () => "msg_fixed", taskId: () => "task-fixed", runId },
+      }),
+    );
     vi.resetModules();
-    const taskRegistry = await import("../../../src/modules/tasks/index.js");
+    const taskRegistry = await import("../../../../src/modules/tasks/index.js");
     taskRegistry.registerTask({
       taskId: "task-1",
       serverId: "srv-1",
       sessionId: "session-1",
       directory,
     });
-    const promptAsync = vi.fn().mockResolvedValue({});
-    clientForTaskMock.mockReturnValue({
-      client: { session: { promptAsync } },
-      sessionId: "session-1",
-    });
-    const mod = await import("../../../src/modules/tools/continue_task.js");
+    dispatchPromptMock.mockResolvedValue({ state: "accepted" });
+    resolveToSession();
+    const mod = await import("../../../../src/modules/tasks/presentation/mcp/continue-task.js");
     const fake = createFakeMcpServer();
     mod.registerOpencodeContinueTask(fake.server);
     const result = await fake.getHandler()({
@@ -351,8 +361,8 @@ describe("opencode_continue_task", () => {
       status: "error",
       message: "run id allocation failed",
     });
-    expect(promptAsync).not.toHaveBeenCalled();
-    const report = await import("../../../src/modules/verification/index.js");
+    expect(dispatchPromptMock).not.toHaveBeenCalled();
+    const report = await import("../../../../src/modules/verification/index.js");
     const lease = await report.reserveWorkspace(directory, true);
     expect(lease).toBeDefined();
     if (!lease) throw new Error("expected rollback to release the provisional lease");
@@ -370,15 +380,12 @@ describe("opencode_continue_task", () => {
     });
     taskRegistry.removeTask("task-1");
     await rm(directory, { recursive: true, force: true });
-    vi.doUnmock("node:crypto");
+    vi.doUnmock("../../../../src/modules/tasks/infrastructure/dispatch-gateway.js");
     vi.resetModules();
   });
 
   it("returns invalid_model when the slash is at position 0 or end", async () => {
-    clientForTaskMock.mockReturnValue({
-      client: { session: { promptAsync: vi.fn() } },
-      sessionId: "s1",
-    });
+    resolveToSession();
     const fake = createFakeMcpServer();
     registerOpencodeContinueTask(fake.server);
     const handler = fake.getHandler();
@@ -391,11 +398,8 @@ describe("opencode_continue_task", () => {
   });
 
   it("sends the follow-up prompt to the same session with agent and model", async () => {
-    const promptAsync = vi.fn().mockResolvedValue({});
-    clientForTaskMock.mockReturnValue({
-      client: { session: { promptAsync } },
-      sessionId: "session-1",
-    });
+    dispatchPromptMock.mockResolvedValue({ state: "accepted" });
+    resolveToSession();
     const fake = createFakeMcpServer();
     registerOpencodeContinueTask(fake.server);
     const handler = fake.getHandler();
@@ -407,16 +411,13 @@ describe("opencode_continue_task", () => {
       model: "anthropic/claude-sonnet-4",
     });
 
-    expect(promptAsync).toHaveBeenCalledWith({
-      path: { id: "session-1" },
-      body: {
-        messageID: expect.any(String),
-        parts: [{ type: "text", text: "keep going" }],
-        agent: "build",
-        model: { providerID: "anthropic", modelID: "claude-sonnet-4" },
-      },
+    expect(dispatchPromptMock).toHaveBeenCalledWith({
+      sessionId: "session-1",
+      messageId: expect.stringMatching(/^msg_/),
+      text: "keep going",
+      agent: "build",
+      model: { providerID: "anthropic", modelID: "claude-sonnet-4" },
     });
-    expect(promptAsync.mock.calls[0][0].body.messageID).toMatch(/^msg_/);
     expect(JSON.parse(result.content[0].text)).toMatchObject({
       task_id: "task-1",
       session_id: "session-1",
@@ -426,28 +427,23 @@ describe("opencode_continue_task", () => {
   });
 
   it("sends the follow-up prompt without optional agent or model fields", async () => {
-    const promptAsync = vi.fn().mockResolvedValue({});
-    clientForTaskMock.mockReturnValue({
-      client: { session: { promptAsync } },
-      sessionId: "session-1",
-    });
+    dispatchPromptMock.mockResolvedValue({ state: "accepted" });
+    resolveToSession();
     const fake = createFakeMcpServer();
     registerOpencodeContinueTask(fake.server);
-    const handler = fake.getHandler();
 
-    await handler({ task_id: "task-1", prompt: "keep going" });
+    await fake.getHandler()({ task_id: "task-1", prompt: "keep going" });
 
-    expect(promptAsync).toHaveBeenCalledWith({
-      path: { id: "session-1" },
-      body: { messageID: expect.any(String), parts: [{ type: "text", text: "keep going" }] },
+    expect(dispatchPromptMock).toHaveBeenCalledWith({
+      sessionId: "session-1",
+      messageId: expect.any(String),
+      text: "keep going",
     });
   });
 
-  it("tracks an uncertain dispatch when the SDK throws an Error", async () => {
-    clientForTaskMock.mockReturnValue({
-      client: { session: { promptAsync: vi.fn().mockRejectedValue(new Error("db down")) } },
-      sessionId: "session-1",
-    });
+  it("tracks an uncertain dispatch reported by the gateway", async () => {
+    dispatchPromptMock.mockResolvedValue({ state: "uncertain", error: "db down" });
+    resolveToSession();
     const fake = createFakeMcpServer();
     registerOpencodeContinueTask(fake.server);
     const handler = fake.getHandler();
@@ -460,29 +456,9 @@ describe("opencode_continue_task", () => {
     });
   });
 
-  it("tracks an uncertain dispatch when the SDK throws a non-Error value", async () => {
-    clientForTaskMock.mockReturnValue({
-      client: { session: { promptAsync: vi.fn().mockRejectedValue("weird") } },
-      sessionId: "session-1",
-    });
-    const fake = createFakeMcpServer();
-    registerOpencodeContinueTask(fake.server);
-    const handler = fake.getHandler();
-
-    const result = await handler({ task_id: "task-1", prompt: "hi" });
-
-    expect(JSON.parse(result.content[0].text)).toMatchObject({
-      status: "dispatch_uncertain",
-      dispatch: { state: "uncertain", error: "weird" },
-    });
-  });
-
-  it("tracks an HTTP error without response status as uncertain", async () => {
-    const promptAsync = vi.fn().mockResolvedValue({ error: { message: "HTTP 409" } });
-    clientForTaskMock.mockReturnValue({
-      client: { session: { promptAsync } },
-      sessionId: "session-1",
-    });
+  it("tracks an uncertain dispatch without an HTTP status", async () => {
+    dispatchPromptMock.mockResolvedValue({ state: "uncertain", error: "HTTP 409" });
+    resolveToSession();
     removeTask("task-1");
     registerTask({
       taskId: "task-1",
@@ -505,18 +481,15 @@ describe("opencode_continue_task", () => {
   });
 
   it("rejects overlapping continuation dispatches and starts a fresh run after acceptance", async () => {
-    let accept!: (value: object) => void;
-    const promptAsync = vi.fn(
+    let accept!: (value: { state: "accepted" }) => void;
+    dispatchPromptMock.mockImplementation(
       () =>
-        new Promise<object>((resolve) => {
+        new Promise<{ state: "accepted" }>((resolve) => {
           accept = resolve;
         }),
     );
-    clientForTaskMock.mockReturnValue({
-      client: { session: { promptAsync } },
-      sessionId: "session-1",
-    });
-    const tasks = await import("../../../src/modules/tasks/index.js");
+    resolveToSession();
+    const tasks = await import("../../../../src/modules/tasks/index.js");
     tasks.registerTask({
       taskId: "task-1",
       serverId: "srv",
@@ -530,7 +503,7 @@ describe("opencode_continue_task", () => {
     const concurrent = await handler({ task_id: "task-1", prompt: "second" });
 
     expect(concurrent).toMatchObject({ isError: true });
-    accept({});
+    accept({ state: "accepted" });
     const accepted = await first;
     const task = getTask("task-1");
     expect(JSON.parse(accepted.content[0].text).run_id).toBe(task?.currentRunId);

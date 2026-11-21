@@ -2,8 +2,7 @@
  * Infrastructure adapter: the OpenCode SDK behind the observation gateway port.
  *
  * This is the only place in the tasks module that touches the SDK client for
- * live reads; the legacy `shared/opencode-client.ts` re-exports the fetch
- * helpers until its consumers migrate.
+ * live reads; prompt/session dispatch lives in `dispatch-gateway.ts`.
  */
 import { createOpencodeClient, type OpencodeClient } from "@opencode-ai/sdk";
 import { fetchWithDeadline, getServer, sdkResponseError } from "../../servers/index.js";

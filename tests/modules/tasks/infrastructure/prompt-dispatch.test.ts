@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sendPromptAndClassify } from "../../../src/modules/shared/prompt-dispatch.js";
+import { sendPromptAndClassify } from "../../../../src/modules/tasks/infrastructure/prompt-dispatch.js";
 
 describe("sendPromptAndClassify", () => {
   it("recognizes accepted responses and definite client rejection", async () => {

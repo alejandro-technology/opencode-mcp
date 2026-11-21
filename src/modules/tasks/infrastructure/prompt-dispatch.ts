@@ -1,7 +1,12 @@
-export type PromptDispatchOutcome =
-  | { state: "accepted" }
-  | { state: "rejected"; status: number; error: string }
-  | { state: "uncertain"; status?: number; error: string };
+/**
+ * Prompt dispatch classification.
+ *
+ * The SDK's promptAsync is fire-and-forget: a definite HTTP 4xx means the
+ * prompt was rejected, while transport throws and 5xx-shaped failures leave
+ * the outcome unknown. Moved here from legacy `shared/prompt-dispatch.ts`
+ * (Fase 6C) with identical semantics.
+ */
+import type { PromptDispatchOutcome } from "../application/dispatch-ports.js";
 
 function responseStatus(value: unknown): number | undefined {
   if (typeof value !== "object" || value === null || !("response" in value)) return undefined;

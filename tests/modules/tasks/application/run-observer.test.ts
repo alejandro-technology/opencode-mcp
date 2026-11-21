@@ -543,6 +543,19 @@ describe("run observer", () => {
     expect(task.runs?.[0].result?.error).toBe("unexpected output error");
   });
 
+  it("caches a confirmed cancellation's unavailable output when the backend fetch fails with a raw value", async () => {
+    const task = register("cancel-output", { baseline: { root: "/workspace", files: new Map() } });
+    assistantEntriesMock.mockRejectedValueOnce("raw cancellation output failure");
+    await finishConfirmedCancellation(ports, "cancel-output");
+    expect(task.runs?.[0].result).toMatchObject({
+      status: "cancelled",
+      error: "raw cancellation output failure",
+      result: null,
+    });
+    expect(task.runs?.[0].usage?.diagnostic).toContain("raw cancellation output failure");
+    expect(task.runs?.[0].reportReady).toBe(true);
+  });
+
   it("adds assistant errors and empty-work diagnostics to terminal cached results", async () => {
     const failed = register("finalization-error", {
       baseline: { root: "/workspace", files: new Map() },
