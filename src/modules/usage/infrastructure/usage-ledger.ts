@@ -1,7 +1,8 @@
 import { gte } from "drizzle-orm";
-import type { UsageBreakdown, UsageMetric } from "../../usage/domain/usage.js";
-import { getDb } from "./index.js";
-import { type UsageLedgerRow, usageLedger } from "./schema.js";
+import { getDb } from "../../shared/db/index.js";
+import { type UsageLedgerRow, usageLedger } from "../../shared/db/schema.js";
+import { aggregateMetric } from "../domain/metric.js";
+import type { UsageBreakdown, UsageMetric } from "../domain/usage.js";
 
 export type UsageLedgerEntry = {
   runId: string;
@@ -140,20 +141,6 @@ function rowMetric(row: UsageLedgerRow, key: MetricKey): number | null {
     case "reported_cost":
       return row.reportedCost;
   }
-}
-
-function aggregateMetric(values: Array<number | null>): UsageMetric {
-  let value: number | null = values.length === 0 ? null : 0;
-  let missing = 0;
-  for (const item of values) {
-    if (item === null) {
-      missing += 1;
-      value = null;
-    } else if (value !== null) {
-      value += item;
-    }
-  }
-  return { value, complete: missing === 0 && values.length > 0, missing_messages: missing };
 }
 
 type ModelAccumulator = {

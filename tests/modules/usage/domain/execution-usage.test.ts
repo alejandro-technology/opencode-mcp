@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { buildExecutionUsage } from "../../../src/modules/shared/execution-usage.js";
-import type { AssistantEntry } from "../../../src/modules/shared/opencode-client.js";
+import { buildExecutionUsage } from "../../../../src/modules/usage/domain/execution-usage.js";
+
+type Entry = {
+  info: {
+    id?: string;
+    parentID?: string;
+    providerID?: string;
+    modelID?: string;
+    tokens?: unknown;
+    cost?: unknown;
+  };
+  parts: unknown[];
+};
 
 function entry(
   id: string,
@@ -15,8 +26,8 @@ function entry(
     write?: unknown;
     cost?: unknown;
   } = {},
-  parts: AssistantEntry["parts"] = [],
-): AssistantEntry {
+  parts: Entry["parts"] = [],
+): Entry {
   return {
     info: {
       id,
@@ -30,7 +41,7 @@ function entry(
         cache: { read: values.read, write: values.write },
       },
       cost: values.cost,
-    } as unknown as AssistantEntry["info"],
+    },
     parts,
   };
 }
@@ -119,7 +130,7 @@ describe("buildExecutionUsage", () => {
           read: "4",
           cost: -0.2,
         }),
-        { info: { id: "old" } as unknown as AssistantEntry["info"], parts: [] },
+        { info: { id: "old" }, parts: [] },
       ],
       "user",
     );
@@ -179,7 +190,7 @@ describe("buildExecutionUsage", () => {
 
   it("handles malformed token containers and non-string run selectors", () => {
     const malformed = entry("malformed", "u", "", "", { input: 0 });
-    (malformed.info as unknown as { tokens: unknown }).tokens = null;
+    malformed.info.tokens = null;
     const report = buildExecutionUsage([malformed], null);
     expect(report.run).toBeNull();
     expect(report.session.breakdown[0]).toMatchObject({ provider_id: null, model_id: null });
@@ -187,12 +198,9 @@ describe("buildExecutionUsage", () => {
   });
 
   it("preserves unknown totals when later entries are known and rejects malformed cache objects", () => {
-    const missing = {
-      info: { id: "missing", tokens: {} } as unknown as AssistantEntry["info"],
-      parts: [],
-    };
+    const missing = { info: { id: "missing", tokens: {} }, parts: [] };
     const later = entry("later", "u", "p", "m", { input: 2, output: 0, reasoning: 0, cost: 0 });
-    (later.info as unknown as { tokens: { cache: unknown } }).tokens.cache = "invalid";
+    later.info.tokens = { input: 2, output: 0, reasoning: 0, cache: "invalid" };
     const report = buildExecutionUsage([missing, later]);
     expect(report.session.input.value).toBeNull();
     expect(report.session.cache_read.value).toBeNull();

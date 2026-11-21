@@ -1,7 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { getMaxToolTimeoutMs } from "../platform/infrastructure/config.js";
-import type { ExecutionUsageSnapshot } from "../shared/execution-usage.js";
 import { jsonError, jsonResult } from "../shared/mcp-result.js";
 import {
   clientForTask,
@@ -11,6 +10,7 @@ import {
   type TaskStatusResult,
 } from "../shared/opencode-client.js";
 import { getTask } from "../shared/task-registry.js";
+import type { ExecutionUsageSnapshot } from "../usage/domain/usage.js";
 
 const DEFAULT_TIMEOUT_MS = 120_000;
 const DEFAULT_POLL_INTERVAL_MS = 2_500;

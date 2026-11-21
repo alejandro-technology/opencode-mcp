@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetDbForTests } from "../../../src/modules/shared/db/index.js";
-import { upsertUsageLedger } from "../../../src/modules/shared/db/usage.js";
+import { upsertUsageLedger } from "../../../src/modules/usage/infrastructure/usage-ledger.js";
 import { createFakeMcpServer } from "../../../src/test-utils/fake-mcp-server.js";
 
 const createOpencodeClientMock = vi.fn();
@@ -13,9 +13,8 @@ const getUsageLimitsMock = vi.fn();
 vi.mock("@opencode-ai/sdk", () => ({
   createOpencodeClient: (...args: unknown[]) => createOpencodeClientMock(...args),
 }));
-vi.mock("../../../src/modules/shared/usage-limits.js", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("../../../src/modules/shared/usage-limits.js")>();
+vi.mock("../../../src/modules/usage/index.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../src/modules/usage/index.js")>();
   return { ...actual, getUsageLimits: getUsageLimitsMock };
 });
 

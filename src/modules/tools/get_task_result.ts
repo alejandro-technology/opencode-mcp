@@ -1,7 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Part } from "@opencode-ai/sdk";
 import { z } from "zod";
-import { buildExecutionUsage } from "../shared/execution-usage.js";
 import { jsonError, jsonResult, unknownTaskHint } from "../shared/mcp-result.js";
 import {
   assistantEntries,
@@ -14,6 +13,7 @@ import {
   sessionParts,
 } from "../shared/opencode-client.js";
 import { type CachedTaskResult, getTask, type TaskRunRecord } from "../shared/task-registry.js";
+import { buildExecutionUsage } from "../usage/domain/execution-usage.js";
 
 function joinText(parts: Part[]): string {
   return parts

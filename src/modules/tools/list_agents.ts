@@ -3,7 +3,6 @@ import { resolve } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Agent, Provider } from "@opencode-ai/sdk";
 import { z } from "zod";
-import { getRollingUsageSummary, type RollingUsageSummary } from "../shared/db/usage.js";
 import { jsonError, jsonResult } from "../shared/mcp-result.js";
 import { clientForServer } from "../shared/opencode-client.js";
 import { getServer } from "../shared/server-registry.js";
@@ -14,7 +13,11 @@ import {
   type QuotaTier,
   quotaByModelId,
   type UsageLimits,
-} from "../shared/usage-limits.js";
+} from "../usage/index.js";
+import {
+  getRollingUsageSummary,
+  type RollingUsageSummary,
+} from "../usage/infrastructure/usage-ledger.js";
 
 interface AgentSummary {
   name: string;

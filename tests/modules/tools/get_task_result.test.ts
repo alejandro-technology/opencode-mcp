@@ -3,7 +3,6 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetDbForTests } from "../../../src/modules/shared/db/index.js";
-import { buildExecutionUsage } from "../../../src/modules/shared/execution-usage.js";
 import {
   CANCELLED_TASK_MESSAGE,
   EMPTY_TURN_MESSAGE,
@@ -14,6 +13,7 @@ import {
   removeTask,
   resetTaskRegistryForTests,
 } from "../../../src/modules/shared/task-registry.js";
+import { buildExecutionUsage } from "../../../src/modules/usage/domain/execution-usage.js";
 import { createFakeMcpServer } from "../../../src/test-utils/fake-mcp-server.js";
 
 const clientForTaskMock = vi.fn();

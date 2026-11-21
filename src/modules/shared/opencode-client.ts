@@ -4,7 +4,8 @@ import {
   type OpencodeClient,
   type Part,
 } from "@opencode-ai/sdk";
-import { buildExecutionUsage, type ExecutionUsageSnapshot } from "./execution-usage.js";
+import { buildExecutionUsage } from "../usage/domain/execution-usage.js";
+import type { ExecutionUsageSnapshot } from "../usage/domain/usage.js";
 import { getServer } from "./server-registry.js";
 import { getTask } from "./task-registry.js";
 

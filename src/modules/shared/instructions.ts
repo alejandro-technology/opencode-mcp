@@ -1,4 +1,4 @@
-import { formatTierGuide, formatUsageLimits, getUsageLimits } from "./usage-limits.js";
+import { formatTierGuide, formatUsageLimits, getUsageLimits } from "../usage/index.js";
 
 const QUOTA_FALLBACK = `OpenCode Go allowance — unavailable right now (the Go endpoints could not be fetched and no cached snapshot exists).
 All models share a single dollar allowance per 5h / week / month, so an expensive model drains it in far fewer requests.`;

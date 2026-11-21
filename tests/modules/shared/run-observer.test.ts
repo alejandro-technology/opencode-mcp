@@ -33,8 +33,11 @@ vi.mock("../../../src/modules/shared/execution-report.js", async (importOriginal
     releaseWorkspace: releaseWorkspaceMock,
   };
 });
-vi.mock("../../../src/modules/shared/db/usage.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../../src/modules/shared/db/usage.js")>();
+vi.mock("../../../src/modules/usage/infrastructure/usage-ledger.js", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../../../src/modules/usage/infrastructure/usage-ledger.js")
+    >();
   return {
     ...actual,
     upsertUsageLedger: (...args: unknown[]) => upsertUsageLedgerMock(...args),

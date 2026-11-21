@@ -1,19 +1,6 @@
-import type { AssistantObservation } from "../platform/domain/assistant-observation.js";
-import type {
-  ExecutionUsageReport,
-  UsageBreakdown,
-  UsageMetric,
-  UsageSummary,
-} from "../usage/domain/usage.js";
-
-export type {
-  ExecutionUsageReport,
-  ExecutionUsageSnapshot,
-  UsageBreakdown,
-  UsageMetric,
-  UsageMetricName,
-  UsageSummary,
-} from "../usage/domain/usage.js";
+import type { AssistantObservation } from "../../platform/domain/assistant-observation.js";
+import { aggregateMetric } from "./metric.js";
+import type { ExecutionUsageReport, UsageBreakdown, UsageSummary } from "./usage.js";
 
 type MetricKey = "input" | "output" | "reasoning" | "cache_read" | "cache_write" | "reported_cost";
 type MessageInfo = AssistantObservation["info"];
@@ -29,24 +16,6 @@ const METRICS: readonly MetricKey[] = [
 
 function finiteMetric(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
-}
-
-function metric(values: Array<number | null>): UsageMetric {
-  let value: number | null = values.length === 0 ? null : 0;
-  let missingMessages = 0;
-  for (const item of values) {
-    if (item === null) {
-      missingMessages += 1;
-      value = null;
-    } else if (value !== null) {
-      value += item;
-    }
-  }
-  return {
-    value,
-    complete: missingMessages === 0 && values.length > 0,
-    missing_messages: missingMessages,
-  };
 }
 
 function metricValue(info: MessageInfo, key: MetricKey): number | null {
@@ -77,7 +46,7 @@ function summarize(entries: readonly AssistantObservation[]): UsageSummary {
   const messages = [...unique.values()];
   const makeMetrics = (items: MessageInfo[]) =>
     Object.fromEntries(
-      METRICS.map((key) => [key, metric(items.map((item) => metricValue(item, key)))]),
+      METRICS.map((key) => [key, aggregateMetric(items.map((item) => metricValue(item, key)))]),
     ) as Pick<UsageSummary, MetricKey>;
   const groups = new Map<string, MessageInfo[]>();
   for (const item of messages) {

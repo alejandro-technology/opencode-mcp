@@ -3,11 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getRawDb, resetDbForTests } from "../../../../src/modules/shared/db/index.js";
+import type { UsageBreakdown } from "../../../../src/modules/usage/domain/usage.js";
 import {
   getRollingUsageSummary,
   upsertUsageLedger,
-} from "../../../../src/modules/shared/db/usage.js";
-import type { UsageBreakdown } from "../../../../src/modules/shared/execution-usage.js";
+} from "../../../../src/modules/usage/infrastructure/usage-ledger.js";
 
 const ORIGINAL_DB_ENV = process.env.OPENCODE_MCP_HISTORY_DB;
 
