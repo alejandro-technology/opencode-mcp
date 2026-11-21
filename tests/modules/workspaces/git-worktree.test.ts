@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync } from "node:fs";
 import {
   mkdir,
   mkdtemp,
@@ -360,6 +360,47 @@ describe("git workspace uncovered branches", () => {
     await expect(createGitWorkspace(source, { workspaceParent: cache })).rejects.toMatchObject({
       code: "provision_failed",
     });
+    resetDbForTests();
+    if (previousDb === undefined) delete process.env.OPENCODE_MCP_HISTORY_DB;
+    else process.env.OPENCODE_MCP_HISTORY_DB = previousDb;
+  });
+
+  it("rolls back the worktree when the workspace row cannot be persisted", async () => {
+    const { root, source, cache } = await fixture();
+    const dbDir = join(cache, "db-as-dir");
+    await mkdir(dbDir, { recursive: true });
+    const previousDb = process.env.OPENCODE_MCP_HISTORY_DB;
+    process.env.OPENCODE_MCP_HISTORY_DB = dbDir;
+    resetDbForTests();
+    await expect(createGitWorkspace(source, { workspaceParent: cache })).rejects.toMatchObject({
+      code: "provision_failed",
+    });
+    expect(readdirSync(cache).filter((entry) => entry.startsWith("workspace-"))).toEqual([]);
+    const listing = execFileSync(
+      "git",
+      ["-C", join(root, "repo"), "worktree", "list", "--porcelain"],
+      { encoding: "utf8" },
+    );
+    expect(listing.split("\n").filter((line) => line.startsWith("worktree "))).toHaveLength(1);
+    resetDbForTests();
+    if (previousDb === undefined) delete process.env.OPENCODE_MCP_HISTORY_DB;
+    else process.env.OPENCODE_MCP_HISTORY_DB = previousDb;
+  });
+
+  it("swallows a failed rollback when the created worktree cannot be removed", async () => {
+    const { source, cache } = await fixture();
+    const dbDir = join(cache, "db-as-dir");
+    await mkdir(dbDir, { recursive: true });
+    const previousDb = process.env.OPENCODE_MCP_HISTORY_DB;
+    process.env.OPENCODE_MCP_HISTORY_DB = dbDir;
+    resetDbForTests();
+    const failingRollback: GitRunner = async (cwd, args) => {
+      if (args.includes("remove")) throw new Error("rollback failed");
+      return realGit(cwd, args);
+    };
+    await expect(
+      createGitWorkspace(source, { workspaceParent: cache, gitRunner: failingRollback }),
+    ).rejects.toMatchObject({ code: "provision_failed" });
     resetDbForTests();
     if (previousDb === undefined) delete process.env.OPENCODE_MCP_HISTORY_DB;
     else process.env.OPENCODE_MCP_HISTORY_DB = previousDb;

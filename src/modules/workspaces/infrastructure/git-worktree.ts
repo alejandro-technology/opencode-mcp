@@ -178,6 +178,19 @@ export async function createGitWorkspace(
       });
     } catch (error) {
       handles.delete(id);
+      try {
+        await command(repositoryDirectory, [
+          "-c",
+          "core.hooksPath=/dev/null",
+          "worktree",
+          "remove",
+          "--force",
+          "--",
+          worktreeDirectory,
+        ]);
+      } catch {
+        // Best-effort rollback of the just-created worktree.
+      }
       throw new GitWorkspaceError(
         "provision_failed",
         `Unable to persist managed workspace: ${String(error)}`,
