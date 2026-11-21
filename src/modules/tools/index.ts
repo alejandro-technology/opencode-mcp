@@ -1,20 +1,33 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-// Tools
-import { registerOpencodeCancelTask } from "./cancel_task.js";
-import { registerOpencodeCleanupWorkspace } from "./cleanup_workspace.js";
-import { registerOpencodeContinueTask } from "./continue_task.js";
-import { registerOpencodeGetTaskResult } from "./get_task_result.js";
-import { registerOpencodeGetTaskStatus } from "./get_task_status.js";
-import { registerOpencodeListAgents } from "./list_agents.js";
-import { registerOpencodeListServers } from "./list_servers.js";
-import { registerOpencodeStartServer } from "./start_server.js";
-import { registerOpencodeStartTask } from "./start_task.js";
-import { registerOpencodeStopServer } from "./stop_server.js";
-import { registerOpencodeWaitForTask } from "./wait_for_task.js";
+import {
+  registerOpencodeListAgents,
+  registerOpencodeListServers,
+  registerOpencodeStartServer,
+  registerOpencodeStopServer,
+  stopTrackedServer,
+} from "../servers/index.js";
+import {
+  registerOpencodeCancelTask,
+  registerOpencodeContinueTask,
+  registerOpencodeGetTaskResult,
+  registerOpencodeGetTaskStatus,
+  registerOpencodeStartTask,
+  registerOpencodeWaitForTask,
+  stopServerObservers,
+} from "../tasks/index.js";
+import { cleanupWorkspace, registerOpencodeCleanupWorkspace } from "../workspaces/index.js";
 
+/**
+ * Pure tool registry (Fase 7): declares every `opencode_*` tool in a fixed
+ * order by delegating to each module's MCP presentation. The only wiring here
+ * is the stop-server observer drain, injected from the tasks facade — the
+ * servers module cannot import it without a servers<->tasks cycle.
+ */
 export function registerTools(server: McpServer) {
   registerOpencodeStartServer(server);
-  registerOpencodeStopServer(server);
+  registerOpencodeStopServer(server, (serverId) =>
+    stopTrackedServer(serverId, { stopServer: stopServerObservers }),
+  );
   registerOpencodeListAgents(server);
   registerOpencodeListServers(server);
   registerOpencodeStartTask(server);
@@ -23,5 +36,5 @@ export function registerTools(server: McpServer) {
   registerOpencodeWaitForTask(server);
   registerOpencodeContinueTask(server);
   registerOpencodeCancelTask(server);
-  registerOpencodeCleanupWorkspace(server);
+  registerOpencodeCleanupWorkspace(server, cleanupWorkspace);
 }

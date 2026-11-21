@@ -152,8 +152,22 @@ async function main() {
       return;
     }
     const agents = await call("opencode_list_agents", { server_id: serverId });
-    const available = JSON.stringify(agents);
-    if (!available.includes(model)) throw new Error(`required exact model ${model} is unavailable`);
+    // `models.providers[].models[].id` carries bare ids; "provider/model" ids only
+    // exist as the joined pair, so a stringify-includes check never matches them.
+    type AgentsPayload = {
+      models?: {
+        providers?: Array<{ provider?: string; models?: Array<{ id?: string }> }>;
+      };
+    };
+    const [providerID, modelID] = model.split("/", 2) as [string, string | undefined];
+    const providers = (agents as AgentsPayload).models?.providers ?? [];
+    const modelAvailable = providers.some((provider) =>
+      providerID !== undefined && modelID !== undefined
+        ? provider.provider === providerID &&
+          (provider.models ?? []).some((entry) => entry.id === modelID)
+        : (provider.models ?? []).some((entry) => entry.id === model),
+    );
+    if (!modelAvailable) throw new Error(`required exact model ${model} is unavailable`);
 
     const target = "phase2-smoke-created.txt";
     const countFile = "phase2-smoke-check-count.txt";

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { markInstanceStopped, startInstanceHeartbeat } from "./modules/shared/db/index.js";
-import { createDelegateTaskInstructions } from "./modules/shared/instructions.js";
-import { stopRunObservers } from "./modules/shared/run-observer.js";
-import { killAllServers } from "./modules/shared/server-registry.js";
+import { markInstanceStopped, startInstanceHeartbeat } from "./modules/platform/index.js";
+import { createDelegateTaskInstructions } from "./modules/presentation/mcp/instructions.js";
+import { killAllServers } from "./modules/servers/index.js";
+import { stopRunObservers } from "./modules/tasks/index.js";
 import { registerTools } from "./modules/tools/index.js";
 
 // Create server instance

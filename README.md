@@ -199,24 +199,26 @@ Use this server only with trusted hosts and repositories. Git worktrees isolate 
 
 ### Project structure
 
+The server is a strict layered architecture. `src/index.ts` is the composition root; everything else lives in `src/modules/`, split into feature modules (`servers`, `tasks`, `workspaces`, `verification`, `usage`), a shared-kernel `platform` module, a shared `presentation` module, and the pure `tools` registry. Each module follows the same layering:
+
 ```
 src/
-├── index.ts                   # MCP server entrypoint (stdio transport, shutdown handlers)
+├── index.ts                     # Composition root: server, instructions, tools, heartbeat, shutdown
 └── modules/
-    ├── tools/                 # One file per MCP tool, registered in index.ts
-    └── shared/                # Cross-tool infrastructure (selected modules below)
-        ├── server-registry.ts   # Tracks running OpenCode servers
-        ├── task-registry.ts     # Task/session identity and per-run history
-        ├── opencode-client.ts   # SDK clients, status derivation, and progress
-        ├── run-observer.ts      # Background run finalization and result caching
-        ├── execution-report.ts  # Workspace evidence and executable checks
-        ├── execution-usage.ts   # Run/session usage aggregation
-        ├── workspace-manager.ts # Managed Git worktree lifecycle
-        ├── permissions.ts       # Headless permission decisions and responses
-        ├── instructions.ts      # Delegation workflow and model-selection guidance
-        ├── config.ts            # MCP_TOOL_TIMEOUT resolution
-        └── mcp-result.ts        # JSON tool result helpers
+    ├── tools/                   # Pure opencode_* tool registry (presentation wiring only)
+    ├── presentation/            # Shared MCP presentation: server instructions
+    ├── platform/                # Shared kernel: SQLite state, MCP result mappers, timeout clamp
+    │   ├── domain/
+    │   ├── infrastructure/      # config.ts + persistence/sqlite (schema, txns, heartbeats)
+    │   └── presentation/        # jsonResult / jsonError mappers
+    ├── servers/                 # OpenCode server lifecycle + permission responders
+    ├── tasks/                   # Task delegation: dispatch, queries, run observer, registry
+    ├── workspaces/              # Managed Git worktree lifecycle and cleanup
+    ├── verification/            # Execution reports, baselines, leases, check runner
+    └── usage/                   # Go quota status, usage ledger, snapshot cache
 ```
+
+Module boundaries are enforced by a guardrail test (`tests/architecture/module-boundaries.test.ts`): domain/application layers import no frameworks, no infrastructure or presentation; cross-module imports hit only facades or domain/application contracts; the import graph stays acyclic (platform is exempt as a cycle source — its schema references other modules' domain types type-only).
 
 Each module ships with a `*.test.ts` Vitest suite under the parallel `tests/` tree mirroring `src/`.
 
