@@ -96,7 +96,7 @@ export function registerOpencodeWaitForTask(server: McpServer) {
     "opencode_wait_for_task",
     {
       description:
-        "Long-poll one or more delegated tasks until they finish or the timeout elapses. Use mode 'all' to wait for all tasks, or 'any' to return as soon as one completes. Set include_progress to best-effort enrich still-running tasks within the same wait deadline; when time runs out, return the last observed status and progress.",
+        "Long-poll one or more delegated tasks until they finish or the timeout elapses. Use mode 'all' to wait for all tasks, or 'any' to return as soon as one completes. Running tasks include progress by default (partial output, the in-flight tool, and how long it has been running); set include_progress to false to omit it, or true to also enrich unfinished tasks right before returning.",
       inputSchema: {
         task_ids: z.string().array().min(1).describe("IDs of tasks to wait for"),
         mode: z
@@ -121,7 +121,7 @@ export function registerOpencodeWaitForTask(server: McpServer) {
           .boolean()
           .optional()
           .describe(
-            "If true, best-effort enrich unfinished tasks with a partial output snippet and the currently running tool, without extending the wait deadline",
+            "Progress is included by default for running tasks. Set false to omit it; set true to also best-effort enrich unfinished tasks right before returning, without extending the wait deadline",
           ),
       },
     },
@@ -203,6 +203,7 @@ export function registerOpencodeWaitForTask(server: McpServer) {
             const controller = new AbortController();
             const result = await pollUntilDeadline(
               deriveTaskStatus(client.client, client.sessionId, task_id, {
+                includeProgress: include_progress ?? true,
                 includeUsage: true,
                 signal: controller.signal,
               }),

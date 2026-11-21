@@ -4,6 +4,7 @@ import { jsonError, jsonResult, unknownTaskHint } from "../shared/mcp-result.js"
 import { clientForTask } from "../shared/opencode-client.js";
 import { finishConfirmedCancellation } from "../shared/run-observer.js";
 import {
+  getTask,
   markTaskCancelled,
   releaseTaskDispatch,
   reserveTaskDispatch,
@@ -24,6 +25,28 @@ export function registerOpencodeCancelTask(server: McpServer) {
         return jsonError({ task_id, status: "task_not_found", message: unknownTaskHint() });
       }
       const { client, sessionId } = resolved;
+
+      const task = getTask(task_id);
+      const currentRun = task?.runs?.find((item) => item.run_id === task.currentRunId);
+      if (task?.cancelledAt !== undefined || currentRun?.cancelledAt !== undefined) {
+        return jsonResult({
+          task_id,
+          session_id: sessionId,
+          status: "cancelled",
+          cancelled: false,
+          reason: "already_cancelled",
+        });
+      }
+      if (currentRun?.finalizedAt !== undefined || currentRun?.reportReady === true) {
+        return jsonResult({
+          task_id,
+          session_id: sessionId,
+          status: "already_finalized",
+          cancelled: false,
+          reason: "already_finalized",
+          run_status: currentRun.result?.status ?? currentRun.executionState ?? "finalized",
+        });
+      }
 
       if (!reserveTaskDispatch(task_id)) {
         return jsonError({ task_id, status: "dispatch_in_progress" });
@@ -62,6 +85,7 @@ export function registerOpencodeCancelTask(server: McpServer) {
           task_id,
           session_id: sessionId,
           status: "cancelled",
+          cancelled: true,
         });
       } catch (error) {
         return jsonError({

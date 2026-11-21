@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
@@ -51,6 +54,9 @@ vi.mock("../../../src/modules/shared/opencode-client.js", () => ({
 const { acceptTaskRun, getTask, registerTask, removeTask } = await import(
   "../../../src/modules/shared/task-registry.js"
 );
+const actualExecutionReport = await vi.importActual<
+  typeof import("../../../src/modules/shared/execution-report.js")
+>("../../../src/modules/shared/execution-report.js");
 const {
   claimRunFinalization,
   finishConfirmedCancellation,
@@ -146,6 +152,8 @@ afterEach(() => {
     "dispatch-uncertain-run",
     "shutdown-complete",
     "shutdown-undrained",
+    "no-baseline-check",
+    "no-baseline-cancel",
   ])
     removeTask(taskId);
 });
@@ -245,6 +253,7 @@ describe("run observer", () => {
   });
 
   it("reports baseline errors without claiming unavailable inventory is an empty delta", async () => {
+    captureReportMock.mockImplementationOnce(actualExecutionReport.captureReport);
     const task = register("no-baseline", {
       baselineError: "initial inventory exceeded budget",
       expectedChanges: [{ path: "created.txt", change: "created" }],
@@ -253,15 +262,66 @@ describe("run observer", () => {
     await waitForReady("no-baseline");
     expect(task.runs?.[0].report?.verification.state).toBe("unavailable");
     expect(task.runs?.[0].report?.evidence.errors).toEqual(["initial inventory exceeded budget"]);
-    expect(captureReportMock).not.toHaveBeenCalled();
+    expect(captureReportMock).toHaveBeenCalledWith(
+      undefined,
+      task.runs?.[0].expectedChanges,
+      [],
+      "completed",
+      undefined,
+      { root: undefined, baselineError: "initial inventory exceeded budget" },
+    );
   });
 
   it("reports not_requested when a no-criteria run has no workspace baseline", async () => {
+    captureReportMock.mockImplementationOnce(actualExecutionReport.captureReport);
     const task = register("not-requested");
     observeRun("not-requested", "run-not-requested");
     await waitForReady("not-requested");
     expect(task.runs?.[0].report?.verification.state).toBe("not_requested");
     expect(task.runs?.[0].report?.evidence.errors).toEqual(["workspace baseline unavailable"]);
+  });
+
+  it("executes declared checks without a persisted baseline when the root is known", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "observer-no-baseline-"));
+    try {
+      captureReportMock.mockImplementationOnce(actualExecutionReport.captureReport);
+      const task = register("no-baseline-check", {
+        baselineRoot: directory,
+        baselineError: "initial inventory exceeded budget",
+        directory,
+        checks: [{ executable: process.execPath, argv: ["-e", "process.exit(0)"] }],
+      });
+      observeRun("no-baseline-check", "run-no-baseline-check");
+      await waitForReady("no-baseline-check");
+      const report = task.runs?.[0].report;
+      expect(report?.verification.checks).toHaveLength(1);
+      expect(report?.verification.checks[0]).toMatchObject({ exit_code: 0 });
+      expect(report?.verification.state).toBe("passed");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("reports cancelled for a no-baseline cancellation with declared checks", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "observer-no-baseline-"));
+    try {
+      captureReportMock.mockImplementationOnce(actualExecutionReport.captureReport);
+      const task = register("no-baseline-cancel", {
+        baselineRoot: directory,
+        baselineError: "initial inventory exceeded budget",
+        directory,
+        expectedChanges: [{ path: "never.txt", change: "created" }],
+        checks: [{ executable: process.execPath, argv: ["-e", "process.exit(0)"] }],
+      });
+      const run = task.runs?.[0];
+      if (!run) throw new Error("test run registration failed");
+      run.cancelledAt = Date.now();
+      await finishConfirmedCancellation("no-baseline-cancel");
+      expect(task.runs?.[0].report?.verification.state).toBe("cancelled");
+      expect(task.runs?.[0].result?.status).toBe("cancelled");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it("keeps the uncertain ACK diagnostic in the final report", async () => {
@@ -325,6 +385,7 @@ describe("run observer", () => {
       run.checks,
       "cancelled",
       run.controller?.signal,
+      { root: "/workspace", baselineError: undefined },
     );
     expect(task.runs?.[0].reportReady).toBe(true);
     expect(task.runs?.[0].result?.status).toBe("cancelled");
@@ -482,6 +543,7 @@ describe("run observer", () => {
   });
 
   it("releases a stuck writer only after confirmed cancellation and retains cached text", async () => {
+    captureReportMock.mockImplementationOnce(actualExecutionReport.captureReport);
     const lease = Symbol("cancelled-lease");
     const task = register("cancel-result", {
       baselineError: "baseline unavailable",
@@ -503,7 +565,7 @@ describe("run observer", () => {
       status: "cancelled",
       result: "partial output",
     });
-    expect(task.runs?.[0].report?.verification.state).toBe("unavailable");
+    expect(task.runs?.[0].report?.verification.state).toBe("cancelled");
     expect(task.runs?.[0].finalizationError).toBeUndefined();
     expect(releaseWorkspaceMock).toHaveBeenCalledWith(lease);
   });
@@ -665,6 +727,7 @@ describe("run observer", () => {
   });
 
   it("finalizes a no-criteria cancellation even when its baseline is unavailable", async () => {
+    captureReportMock.mockImplementationOnce(actualExecutionReport.captureReport);
     const task = register("cancel", { baselineError: "initial read failed" });
     const run = task.runs?.[0];
     if (!run) throw new Error("test run registration failed");
@@ -675,13 +738,13 @@ describe("run observer", () => {
   });
 
   it("uses default empty change/check criteria and generic diagnostics on cancellation", async () => {
+    captureReportMock.mockImplementationOnce(actualExecutionReport.captureReport);
     const task = register("cancel-defaults");
     const run = task.runs?.[0];
     if (!run) throw new Error("test run registration failed");
     run.cancelledAt = Date.now();
     await finishConfirmedCancellation("cancel-defaults");
     expect(run.report?.diagnostics).toEqual(["workspace baseline unavailable"]);
-    expect(captureReportMock).not.toHaveBeenCalled();
     const withBaseline = register("cancel-defaults", {
       baseline: { root: "/workspace", files: new Map() },
     });
@@ -695,6 +758,7 @@ describe("run observer", () => {
       [],
       "cancelled",
       undefined,
+      { root: "/workspace", baselineError: undefined },
     );
   });
 

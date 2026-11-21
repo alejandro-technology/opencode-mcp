@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const createOpencodeClientMock = vi.fn();
 
@@ -1115,5 +1115,109 @@ describe("buildProgress", () => {
       mutating_tool_calls: 0,
       files_touched: [],
     });
+  });
+});
+
+describe("buildProgress current tool elapsed", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const runningTool = (fields: Record<string, unknown> = {}) => [
+    {
+      type: "tool",
+      tool: "bash",
+      state: { status: "running", input: {} },
+      ...fields,
+    },
+  ];
+
+  it("starts at zero on first observation and grows while the same tool stays in flight", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000);
+    const parts = runningTool({ id: "part-1", callID: "call-1" });
+    const first = buildProgress(parts as never, parts as never, "elapsed-same");
+    expect(first.current_tool_elapsed_ms).toBe(0);
+    vi.setSystemTime(4_000);
+    const second = buildProgress(parts as never, parts as never, "elapsed-same");
+    expect(second.current_tool_elapsed_ms).toBe(3_000);
+  });
+
+  it("starts a new clock when the in-flight tool changes", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000);
+    const first = runningTool({ id: "part-1", callID: "call-1" });
+    buildProgress(first as never, first as never, "elapsed-change");
+    vi.setSystemTime(3_000);
+    const second = runningTool({ id: "part-2", callID: "call-2" });
+    const changed = buildProgress(second as never, second as never, "elapsed-change");
+    expect(changed.current_tool_elapsed_ms).toBe(0);
+    vi.setSystemTime(3_500);
+    const third = buildProgress(second as never, second as never, "elapsed-change");
+    expect(third.current_tool_elapsed_ms).toBe(500);
+  });
+
+  it("falls back to the part id, then the tool name, when callID is absent", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000);
+    const byId = runningTool({ id: "part-id" });
+    expect(
+      buildProgress(byId as never, byId as never, "elapsed-no-callid").current_tool_elapsed_ms,
+    ).toBe(0);
+    const byTool = runningTool();
+    expect(
+      buildProgress(byTool as never, byTool as never, "elapsed-no-id").current_tool_elapsed_ms,
+    ).toBe(0);
+  });
+
+  it("clears the clock when nothing is in flight and restarts it on the next tool", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000);
+    const running = runningTool({ callID: "call-idle" });
+    buildProgress(running as never, running as never, "elapsed-idle");
+    vi.setSystemTime(2_000);
+    const idle = [{ type: "text", text: "thinking" }];
+    const cleared = buildProgress(idle as never, idle as never, "elapsed-idle");
+    expect(cleared.current_tool_elapsed_ms).toBeUndefined();
+    vi.setSystemTime(5_000);
+    const restarted = buildProgress(running as never, running as never, "elapsed-idle");
+    expect(restarted.current_tool_elapsed_ms).toBe(0);
+  });
+
+  it("clears elapsed tracking when the run finalizes without disturbing other scopes", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000);
+    registerTask({
+      taskId: "task-elapsed-cleanup",
+      serverId: "srv",
+      sessionId: "s1",
+      currentRunId: "run-elapsed",
+      runs: [{ run_id: "run-elapsed", message_id: "msg-elapsed", startedAt: 1 }],
+    });
+    const running = runningTool({ callID: "call-cleanup" });
+    buildProgress(running as never, running as never, "run-elapsed");
+    buildProgress(running as never, running as never, "other-run");
+    vi.setSystemTime(4_000);
+    const client = {
+      session: {
+        status: vi.fn().mockResolvedValue({ data: {} }),
+        messages: vi.fn().mockResolvedValue({
+          data: [
+            {
+              info: { role: "assistant", parentID: "msg-elapsed", time: { completed: 1 } },
+              parts: [{ type: "text", text: "done" }],
+            },
+          ],
+        }),
+      },
+    };
+    const terminal = await deriveTaskStatus(client as never, "s1", "task-elapsed-cleanup");
+    expect(terminal.status).toBe("completed");
+    vi.setSystemTime(9_000);
+    const restarted = buildProgress(running as never, running as never, "run-elapsed");
+    expect(restarted.current_tool_elapsed_ms).toBe(0);
+    const other = buildProgress(running as never, running as never, "other-run");
+    expect(other.current_tool_elapsed_ms).toBe(8_000);
+    removeTask("task-elapsed-cleanup");
   });
 });

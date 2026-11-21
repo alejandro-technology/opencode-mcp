@@ -202,47 +202,20 @@ export function observeRun(taskId: string, runId: string): void {
                 "usage unavailable: no final message snapshot was returned",
               );
             persistRunState(runId, { executionState: finalExecution, usage: run.usage });
-            const verificationRequested = Boolean(
-              run.expectedChanges?.length || run.checks?.length,
-            );
-            if (verificationRequested)
-              run.report = {
-                changes: [],
-                verification: { state: "running", checks: [], execution_state: finalExecution },
-                diagnostics: [],
-                evidence: {
-                  source: "workspace_delta",
-                  inventory_scope: "recursive_except_git_and_node_modules_plus_explicit_paths",
-                  complete: false,
-                  errors: [],
-                  attribution: "uncertain_shared_workspace",
-                },
-              };
             const baseline =
               run.baselineRoot !== undefined ? loadWorkspaceBaseline(run.run_id) : undefined;
-            run.report = baseline
-              ? await captureReport(
-                  baseline,
-                  run.expectedChanges ?? [],
-                  run.checks ?? [],
-                  finalExecution,
-                  run.controller?.signal,
-                )
-              : {
-                  changes: [],
-                  verification: {
-                    state: verificationRequested ? "unavailable" : "not_requested",
-                    checks: [],
-                  },
-                  diagnostics: [run.baselineError ?? "workspace baseline unavailable"],
-                  evidence: {
-                    source: "workspace_delta",
-                    inventory_scope: "recursive_except_git_and_node_modules_plus_explicit_paths",
-                    complete: false,
-                    errors: [run.baselineError ?? "workspace baseline unavailable"],
-                    attribution: "uncertain_shared_workspace",
-                  },
-                };
+            run.report = await captureReport(
+              baseline,
+              run.expectedChanges ?? [],
+              run.checks ?? [],
+              finalExecution,
+              run.controller?.signal,
+              {
+                root:
+                  run.baselineRoot ?? current.workspace?.execution_directory ?? current.directory,
+                baselineError: run.baselineError,
+              },
+            );
             run.report.verification = {
               ...run.report.verification,
               execution_state: finalExecution,
@@ -299,7 +272,8 @@ export function observeRun(taskId: string, runId: string): void {
             diagnostics: [run.finalizationError, run.usage.diagnostic ?? "usage unavailable"],
             evidence: {
               source: "workspace_delta",
-              inventory_scope: "recursive_except_git_and_node_modules_plus_explicit_paths",
+              inventory_scope:
+                "recursive_except_git_node_modules_and_generated_build_dirs_plus_explicit_paths",
               complete: false,
               errors: [run.finalizationError],
               attribution: "uncertain_shared_workspace",
@@ -332,7 +306,8 @@ export function observeRun(taskId: string, runId: string): void {
           ],
           evidence: {
             source: "workspace_delta",
-            inventory_scope: "recursive_except_git_and_node_modules_plus_explicit_paths",
+            inventory_scope:
+              "recursive_except_git_node_modules_and_generated_build_dirs_plus_explicit_paths",
             complete: false,
             errors: ["lifecycle observation failed"],
             attribution: "uncertain_shared_workspace",
@@ -479,7 +454,8 @@ export async function stopRunObservers(timeoutMs = 5_000): Promise<boolean> {
           ],
           evidence: {
             source: "workspace_delta",
-            inventory_scope: "recursive_except_git_and_node_modules_plus_explicit_paths",
+            inventory_scope:
+              "recursive_except_git_node_modules_and_generated_build_dirs_plus_explicit_paths",
             complete: false,
             errors: [
               "MCP server stopped",
@@ -535,7 +511,8 @@ export async function stopServerObservers(serverId: string, timeoutMs = 5_000): 
           ],
           evidence: {
             source: "workspace_delta",
-            inventory_scope: "recursive_except_git_and_node_modules_plus_explicit_paths",
+            inventory_scope:
+              "recursive_except_git_node_modules_and_generated_build_dirs_plus_explicit_paths",
             complete: false,
             errors: [
               "server stopped",
@@ -586,31 +563,17 @@ export async function finishConfirmedCancellation(taskId: string): Promise<void>
   const drained = run.controller ? await abortAndDrainChecks(run.controller, 5_000) : true;
   run.executionState = "cancelled";
   const baseline = run.baselineRoot !== undefined ? loadWorkspaceBaseline(run.run_id) : undefined;
-  run.report = baseline
-    ? await captureReport(
-        baseline,
-        run.expectedChanges ?? [],
-        run.checks ?? [],
-        "cancelled",
-        run.controller?.signal,
-      )
-    : {
-        changes: [],
-        verification: {
-          state:
-            run.expectedChanges?.length || run.checks?.length ? "unavailable" : "not_requested",
-          checks: [],
-          execution_state: "cancelled",
-        },
-        diagnostics: [run.baselineError ?? "workspace baseline unavailable"],
-        evidence: {
-          source: "workspace_delta",
-          inventory_scope: "recursive_except_git_and_node_modules_plus_explicit_paths",
-          complete: false,
-          errors: [run.baselineError ?? "workspace baseline unavailable"],
-          attribution: "uncertain_shared_workspace",
-        },
-      };
+  run.report = await captureReport(
+    baseline,
+    run.expectedChanges ?? [],
+    run.checks ?? [],
+    "cancelled",
+    run.controller?.signal,
+    {
+      root: run.baselineRoot ?? task.workspace?.execution_directory ?? task.directory,
+      baselineError: run.baselineError,
+    },
+  );
   run.report.verification.execution_state = "cancelled";
   if (!drained) {
     run.report.verification.state = "unavailable";

@@ -207,8 +207,9 @@ export function registerOpencodeListAgents(server: McpServer) {
             message:
               "server_id is not registered in this MCP process; call opencode_start_server and use the server_id it returned",
           });
-        // getUsageLimits() reads a once-a-day snapshot from disk, so this adds
-        // no network round-trip on a warm cache and never throws.
+        // getUsageLimits() reads a disk-cached snapshot (60s TTL by default,
+        // OPENCODE_MCP_LIMITS_TTL_MS overrides), so a warm cache adds no
+        // network round-trip and the call never throws.
         const [agentsResult, providersResult, limits] = await Promise.all([
           client.app.agents(),
           client.config.providers(),

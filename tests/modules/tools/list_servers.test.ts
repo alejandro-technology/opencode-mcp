@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDb, getInstanceId, resetDbForTests } from "../../../src/modules/shared/db/index.js";
 import { servers as serversTable, taskRuns, tasks } from "../../../src/modules/shared/db/schema.js";
@@ -16,17 +17,32 @@ describe("opencode_list_servers", () => {
   });
 
   it("returns an empty listing when no servers are known", async () => {
+    const { version } = JSON.parse(
+      readFileSync(new URL("../../../package.json", import.meta.url), "utf8"),
+    );
     const fake = createFakeMcpServer();
     registerOpencodeListServers(fake.server);
     const handler = fake.getHandler();
 
     const result = await handler({});
+    const parsed = JSON.parse(result.content[0].text);
 
-    expect(JSON.parse(result.content[0].text)).toEqual({
-      servers: [],
-      active_count: 0,
-      total_count: 0,
-    });
+    expect(parsed).toMatchObject({ servers: [], active_count: 0, total_count: 0 });
+    expect(parsed.adapter_version.startsWith(`${version}+`)).toBe(true);
+    expect(parsed.adapter_version.slice(`${version}+`.length).length).toBeGreaterThan(0);
+  });
+
+  it("reports adapter_version matching package.json plus a build id", async () => {
+    const { version } = JSON.parse(
+      readFileSync(new URL("../../../package.json", import.meta.url), "utf8"),
+    );
+    const fake = createFakeMcpServer();
+    registerOpencodeListServers(fake.server);
+
+    const parsed = JSON.parse((await fake.getHandler()({})).content[0].text);
+
+    expect(parsed.adapter_version.startsWith(`${version}+`)).toBe(true);
+    expect(parsed.adapter_version.slice(`${version}+`.length).length).toBeGreaterThan(0);
   });
 
   it("lists a registered server as owned, active, and alive", async () => {
@@ -57,6 +73,7 @@ describe("opencode_list_servers", () => {
     expect(parsed.servers[0]).toMatchObject({
       server_id: "srv-1",
       base_url: "http://127.0.0.1:4096",
+      baseUrl: "http://127.0.0.1:4096",
       port: 4096,
       directory: "/tmp/work",
       permission_policy: "read-only",
@@ -73,6 +90,32 @@ describe("opencode_list_servers", () => {
     );
 
     killAllServers();
+  });
+
+  it("reports base_url and baseUrl with the same value", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    getDb()
+      .insert(serversTable)
+      .values({
+        serverId: "srv-parity",
+        ownerInstanceId: getInstanceId(),
+        baseUrl: "http://127.0.0.1:4110",
+        directory: "/tmp/work",
+        permissionPolicy: "read-only",
+        startedAt: Date.now(),
+        stoppedAt: null,
+      })
+      .run();
+
+    const fake = createFakeMcpServer();
+    registerOpencodeListServers(fake.server);
+
+    const parsed = JSON.parse((await fake.getHandler()({})).content[0].text);
+
+    expect(parsed.servers[0].base_url).toBe("http://127.0.0.1:4110");
+    expect(parsed.servers[0].baseUrl).toBe(parsed.servers[0].base_url);
   });
 
   it("marks a stopped server as not alive with reason 'stopped' and does not probe", async () => {

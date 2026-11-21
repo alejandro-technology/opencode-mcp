@@ -127,6 +127,8 @@ export interface TaskProgress {
   current_tool?: string;
   /** state.status of that tool part. */
   current_tool_status?: string;
+  /** Milliseconds since this tool was first observed in flight in this process (a floor estimate). */
+  current_tool_elapsed_ms?: number;
 }
 
 export interface TaskStatusResult {
@@ -180,6 +182,25 @@ function touchedFilePath(input: { [key: string]: unknown }): string | undefined 
   return typeof filePath === "string" && filePath !== "" ? filePath : undefined;
 }
 
+const UNSCOPED_PROGRESS_SCOPE = "unscoped";
+const currentToolFirstSeen = new Map<string, number>();
+
+function progressElapsedKey(scope: string, identity: string): string {
+  return `${scope}::${identity}`;
+}
+
+function pruneProgressElapsed(scope: string, keepKey?: string): void {
+  const prefix = `${scope}::`;
+  for (const key of currentToolFirstSeen.keys()) {
+    if (key === keepKey) continue;
+    if (key.startsWith(prefix)) currentToolFirstSeen.delete(key);
+  }
+}
+
+function clearProgressElapsed(scope: string): void {
+  pruneProgressElapsed(scope);
+}
+
 /**
  * Build a TaskProgress summary.
  *
@@ -188,11 +209,20 @@ function touchedFilePath(input: { [key: string]: unknown }): string | undefined 
  * side-effect evidence, because an agent's edits land in earlier turns while
  * the final turn is usually just "DONE". Reading evidence off the last message
  * alone reports `files_touched: []` for a task that rewrote the workspace.
+ *
+ * `scope` (a run or task id) keys the in-process first-observation clock behind
+ * `current_tool_elapsed_ms`. The wire carries no tool-start timestamp, so the
+ * elapsed value is a floor estimate: zero on first observation, then growing.
  */
-export function buildProgress(latest: Part[], whole: Part[] = latest): TaskProgress {
+export function buildProgress(
+  latest: Part[],
+  whole: Part[] = latest,
+  scope?: string,
+): TaskProgress {
   let text = "";
   let currentTool: string | undefined;
   let currentToolStatus: string | undefined;
+  let currentToolIdentity: string | undefined;
 
   for (const part of latest) {
     if (part.type === "text") {
@@ -205,6 +235,7 @@ export function buildProgress(latest: Part[], whole: Part[] = latest): TaskProgr
     ) {
       currentTool = part.tool;
       currentToolStatus = part.state.status;
+      currentToolIdentity = part.callID || part.id || part.tool;
     }
   }
 
@@ -221,6 +252,22 @@ export function buildProgress(latest: Part[], whole: Part[] = latest): TaskProgr
     if (filePath !== undefined) filesTouched.add(filePath);
   }
 
+  let currentToolElapsedMs: number | undefined;
+  const progressScope = scope ?? UNSCOPED_PROGRESS_SCOPE;
+  if (currentToolIdentity !== undefined) {
+    const key = progressElapsedKey(progressScope, currentToolIdentity);
+    pruneProgressElapsed(progressScope, key);
+    const firstSeenAt = currentToolFirstSeen.get(key);
+    if (firstSeenAt === undefined) {
+      currentToolFirstSeen.set(key, Date.now());
+      currentToolElapsedMs = 0;
+    } else {
+      currentToolElapsedMs = Date.now() - firstSeenAt;
+    }
+  } else {
+    clearProgressElapsed(progressScope);
+  }
+
   return {
     text_snippet: text.slice(-TEXT_SNIPPET_MAX_LENGTH),
     tool_calls_completed: toolCallsCompleted,
@@ -228,6 +275,9 @@ export function buildProgress(latest: Part[], whole: Part[] = latest): TaskProgr
     files_touched: [...filesTouched],
     current_tool: currentTool,
     current_tool_status: currentToolStatus,
+    ...(currentToolElapsedMs !== undefined
+      ? { current_tool_elapsed_ms: currentToolElapsedMs }
+      : {}),
   };
 }
 
@@ -311,6 +361,7 @@ export async function deriveTaskStatus(
   const task = getTask(taskId);
   const currentRun = task?.runs?.find((item) => item.run_id === task.currentRunId);
   const usageMessageID = options?.usageMessageID ?? currentRun?.message_id;
+  const progressScope = currentRun?.run_id ?? taskId;
   if (task?.cancelledAt !== undefined || currentRun?.cancelledAt !== undefined) {
     const observed =
       includeProgress || includeUsage
@@ -319,11 +370,14 @@ export async function deriveTaskStatus(
     const allEntries = observed.entries;
     const entries = includeProgress ? entriesForCurrentRun(allEntries, taskId) : [];
     const latest = entries.at(-1);
+    clearProgressElapsed(progressScope);
     return {
       task_id: taskId,
       status: "cancelled",
       error: CANCELLED_TASK_MESSAGE,
-      progress: latest ? buildProgress(latest.parts, sessionParts(entries)) : undefined,
+      progress: latest
+        ? buildProgress(latest.parts, sessionParts(entries), progressScope)
+        : undefined,
       ...(includeUsage
         ? {
             usage: usageSnapshot(
@@ -349,7 +403,9 @@ export async function deriveTaskStatus(
       return {
         task_id: taskId,
         status: "running",
-        progress: latest ? buildProgress(latest.parts, sessionParts(entries)) : undefined,
+        progress: latest
+          ? buildProgress(latest.parts, sessionParts(entries), progressScope)
+          : undefined,
         ...(includeUsage
           ? {
               usage: usageSnapshot(
@@ -375,6 +431,7 @@ export async function deriveTaskStatus(
     // stall window, report failure instead of leaving the task pending forever.
     const task = getTask(taskId);
     if (task?.createdAt !== undefined && Date.now() - task.createdAt > PENDING_STALL_MS) {
+      clearProgressElapsed(progressScope);
       return {
         task_id: taskId,
         status: "failed",
@@ -386,10 +443,13 @@ export async function deriveTaskStatus(
     return { task_id: taskId, status: "pending", ...(usage ? { usage } : {}) };
   }
   const turn = deriveAssistantTurnStatus(entry);
+  if (isTerminalTaskStatus(turn.status)) clearProgressElapsed(progressScope);
   return {
     task_id: taskId,
     ...turn,
-    progress: includeProgress ? buildProgress(entry.parts, sessionParts(entries)) : undefined,
+    progress: includeProgress
+      ? buildProgress(entry.parts, sessionParts(entries), progressScope)
+      : undefined,
     ...(usage ? { usage } : {}),
   };
 }

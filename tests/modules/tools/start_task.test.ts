@@ -580,8 +580,8 @@ describe("opencode_start_task", () => {
     vi.resetModules();
   });
 
-  it("returns an error when session creation fails to yield an id", async () => {
-    registerServer({ serverId: "srv-1", baseUrl: "http://127.0.0.1:4096", close: vi.fn() });
+  it("returns an error when session creation fails to yield an id and releases the lease", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "start-no-session-id-"));
     vi.doMock("@opencode-ai/sdk", () => ({
       createOpencodeClient: () => ({
         session: {
@@ -590,13 +590,16 @@ describe("opencode_start_task", () => {
         },
       }),
     }));
+    vi.doMock("../../../src/modules/shared/run-observer.js", () => ({ observeRun: vi.fn() }));
     vi.resetModules();
+    const executionReport = await import("../../../src/modules/shared/execution-report.js");
     const mod = await import("../../../src/modules/tools/start_task.js");
     const registry = await import("../../../src/modules/shared/server-registry.js");
     registry.killAllServers();
     registry.registerServer({
       serverId: "srv-1",
       baseUrl: "http://127.0.0.1:4096",
+      directory,
       close: vi.fn(),
     });
     const fake = createFakeMcpServer();
@@ -618,7 +621,14 @@ describe("opencode_start_task", () => {
         },
       ],
     });
+    const lease = await executionReport.reserveWorkspace(directory, true);
+    expect(lease).toBeDefined();
+    if (!lease) throw new Error("expected the failed dispatch to release its lease");
+    executionReport.releaseWorkspace(lease);
+    registry.killAllServers();
+    await rm(directory, { recursive: true, force: true });
     vi.doUnmock("@opencode-ai/sdk");
+    vi.doUnmock("../../../src/modules/shared/run-observer.js");
     vi.resetModules();
   });
 
@@ -803,6 +813,7 @@ describe("opencode_start_task", () => {
     expect(run?.expectedChanges).toEqual([{ path: "made.txt", change: "created" }]);
     expect(run?.checks).toHaveLength(1);
     expect(run?.baseline).toBeUndefined();
+    expect(run?.baselineRoot).toBe(await realpath(directory));
     expect(run?.baselineError).toContain("file inventory exceeded");
     tasks.removeTask("generated-task-id");
     registry.killAllServers();
@@ -814,10 +825,11 @@ describe("opencode_start_task", () => {
 
   it("returns workspace_busy when another verified MCP task owns an overlapping workspace", async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "start-workspace-busy-"));
+    const create = vi.fn().mockResolvedValue({ data: { id: "session-1" } });
     vi.doMock("@opencode-ai/sdk", () => ({
       createOpencodeClient: () => ({
         session: {
-          create: vi.fn().mockResolvedValue({ data: { id: "session-1" } }),
+          create,
           promptAsync: vi.fn().mockResolvedValue({}),
         },
       }),
@@ -842,11 +854,100 @@ describe("opencode_start_task", () => {
       checks: [{ executable: process.execPath, argv: ["-e", "process.exit(0)"] }],
     });
     expect(JSON.parse(result.content[0].text).status).toBe("workspace_busy");
+    expect(create).not.toHaveBeenCalled();
     if (!blockingLease) throw new Error("expected a blocking workspace lease");
     executionReport.releaseWorkspace(blockingLease);
     registry.killAllServers();
     await rm(directory, { recursive: true, force: true });
     vi.doUnmock("@opencode-ai/sdk");
+    vi.resetModules();
+  });
+
+  it("reserves the workspace lease before creating the session", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "start-reserve-order-"));
+    const events: string[] = [];
+    vi.doMock("@opencode-ai/sdk", () => ({
+      createOpencodeClient: () => ({
+        session: {
+          create: vi.fn(async () => {
+            events.push("session.create");
+            return { data: { id: "session-order" } };
+          }),
+          promptAsync: vi.fn().mockResolvedValue({}),
+        },
+      }),
+    }));
+    vi.doMock("../../../src/modules/shared/execution-report.js", async (importOriginal) => {
+      const original =
+        await importOriginal<typeof import("../../../src/modules/shared/execution-report.js")>();
+      return {
+        ...original,
+        reserveWorkspace: async (...args: [string, boolean, string?]) => {
+          events.push("reserveWorkspace");
+          return original.reserveWorkspace(...args);
+        },
+      };
+    });
+    vi.doMock("../../../src/modules/shared/run-observer.js", () => ({ observeRun: vi.fn() }));
+    vi.resetModules();
+    const mod = await import("../../../src/modules/tools/start_task.js");
+    const registry = await import("../../../src/modules/shared/server-registry.js");
+    const tasks = await import("../../../src/modules/shared/task-registry.js");
+    registry.registerServer({
+      serverId: "order-server",
+      baseUrl: "http://localhost",
+      directory,
+      close: vi.fn(),
+    });
+    const fake = createFakeMcpServer();
+    mod.registerOpencodeStartTask(fake.server);
+    const result = await fake.getHandler()({ server_id: "order-server", prompt: "order" });
+    expect(JSON.parse(result.content[0].text).status).toBe("pending");
+    expect(events).toContain("reserveWorkspace");
+    expect(events).toContain("session.create");
+    expect(events.indexOf("reserveWorkspace")).toBeLessThan(events.indexOf("session.create"));
+    tasks.removeTask("generated-task-id");
+    registry.killAllServers();
+    await rm(directory, { recursive: true, force: true });
+    vi.doUnmock("@opencode-ai/sdk");
+    vi.doUnmock("../../../src/modules/shared/execution-report.js");
+    vi.doUnmock("../../../src/modules/shared/run-observer.js");
+    vi.resetModules();
+  });
+
+  it("releases the workspace lease when session creation throws after reservation", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "start-create-throw-"));
+    vi.doMock("@opencode-ai/sdk", () => ({
+      createOpencodeClient: () => ({
+        session: { create: vi.fn().mockRejectedValue(new Error("create exploded")) },
+      }),
+    }));
+    vi.doMock("../../../src/modules/shared/run-observer.js", () => ({ observeRun: vi.fn() }));
+    vi.resetModules();
+    const executionReport = await import("../../../src/modules/shared/execution-report.js");
+    const mod = await import("../../../src/modules/tools/start_task.js");
+    const registry = await import("../../../src/modules/shared/server-registry.js");
+    registry.registerServer({
+      serverId: "create-throw-server",
+      baseUrl: "http://localhost",
+      directory,
+      close: vi.fn(),
+    });
+    const fake = createFakeMcpServer();
+    mod.registerOpencodeStartTask(fake.server);
+    const result = await fake.getHandler()({ server_id: "create-throw-server", prompt: "boom" });
+    expect(JSON.parse(result.content[0].text)).toMatchObject({
+      status: "error",
+      message: "create exploded",
+    });
+    const lease = await executionReport.reserveWorkspace(directory, true);
+    expect(lease).toBeDefined();
+    if (!lease) throw new Error("expected the failed dispatch to release its lease");
+    executionReport.releaseWorkspace(lease);
+    registry.killAllServers();
+    await rm(directory, { recursive: true, force: true });
+    vi.doUnmock("@opencode-ai/sdk");
+    vi.doUnmock("../../../src/modules/shared/run-observer.js");
     vi.resetModules();
   });
 
@@ -889,6 +990,7 @@ describe("opencode_start_task", () => {
     expect(tasks.getTask(payload.task_id)?.runs?.[0]).toMatchObject({
       dispatchState: "uncertain",
       dispatchError: "dispatch string failure",
+      baselineRoot: await realpath(directory),
       baselineError: "raw baseline failure",
     });
     const executionReport = await import("../../../src/modules/shared/execution-report.js");

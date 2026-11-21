@@ -209,10 +209,24 @@ export function registerOpencodeStartTask(server: McpServer) {
           }
         }
 
+        const verified = Boolean(expected_changes?.length || checks?.length);
+        const lease = await reserveWorkspace(workspace, verified);
+        if (!lease) {
+          return jsonError({
+            server_id,
+            status: "workspace_busy",
+            workspace: workspaceMetadata,
+            workspace_id: workspaceId,
+          });
+        }
+        provisionalLease = lease;
+
         const created = await client.session.create({ body: { title: prompt.slice(0, 60) } });
         if (sdkResponseError(created)) throw sdkResponseError(created);
         const sessionId = created.data?.id;
         if (!sessionId) {
+          releaseWorkspace(lease);
+          provisionalLease = undefined;
           return jsonError({
             server_id,
             status: "error",
@@ -225,6 +239,8 @@ export function registerOpencodeStartTask(server: McpServer) {
 
         if (workspaceId) {
           if (!registerManagedWorkspaceSession(workspaceId, sessionId)) {
+            releaseWorkspace(lease);
+            provisionalLease = undefined;
             return jsonError({
               server_id,
               status: "workspace_unavailable",
@@ -235,19 +251,8 @@ export function registerOpencodeStartTask(server: McpServer) {
         } else {
           registerPermissionSession(server_id, sourceDirectory, sessionId, server.permissionPolicy);
         }
-        const verified = Boolean(expected_changes?.length || checks?.length);
-        const lease = await reserveWorkspace(workspace, verified);
-        if (!lease) {
-          unregisterPermissionSession(server_id, workspace, sessionId);
-          return jsonError({
-            server_id,
-            status: "workspace_busy",
-            workspace: workspaceMetadata,
-            workspace_id: workspaceId,
-          });
-        }
-        provisionalLease = lease;
         let baseline: WorkspaceSnapshot | undefined;
+        let baselineRoot: string | undefined;
         let baselineError: string | undefined;
         try {
           baseline = await captureWorkspace(
@@ -255,6 +260,7 @@ export function registerOpencodeStartTask(server: McpServer) {
             expected_changes?.map((item) => item.path),
           );
         } catch (error) {
+          baselineRoot = workspace;
           baselineError = error instanceof Error ? error.message : String(error);
         }
 
@@ -269,6 +275,7 @@ export function registerOpencodeStartTask(server: McpServer) {
           expectedChanges: expected_changes as ExpectedChange[] | undefined,
           checks: checks as VerificationCheck[] | undefined,
           baseline,
+          baselineRoot,
           baselineError,
           workspaceLease: lease,
           controller: new AbortController(),

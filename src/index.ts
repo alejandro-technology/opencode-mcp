@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { markInstanceStopped, startInstanceHeartbeat } from "./modules/shared/db/index.js";
 import { createDelegateTaskInstructions } from "./modules/shared/instructions.js";
 import { stopRunObservers } from "./modules/shared/run-observer.js";
 import { killAllServers } from "./modules/shared/server-registry.js";
@@ -25,6 +26,16 @@ async function createServer() {
 }
 
 let shuttingDown = false;
+let stopHeartbeat: (() => void) | undefined;
+
+function finalizeInstance(): void {
+  try {
+    if (stopHeartbeat) stopHeartbeat();
+    markInstanceStopped();
+  } catch {
+    return;
+  }
+}
 
 async function shutdown(signal: NodeJS.Signals, exitCode = 0) {
   if (shuttingDown) return;
@@ -38,6 +49,7 @@ async function shutdown(signal: NodeJS.Signals, exitCode = 0) {
     shuttingDown = false;
     return;
   }
+  finalizeInstance();
   killAllServers();
   process.exit(exitCode);
 }
@@ -49,12 +61,14 @@ process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
 // Safety net for any other exit path (uncaught exception, process.exit elsewhere).
 process.on("exit", () => {
+  finalizeInstance();
   killAllServers();
 });
 
 async function main() {
   const server = await createServer();
   registerTools(server);
+  stopHeartbeat = startInstanceHeartbeat();
   const transport = new StdioServerTransport();
   await server.connect(transport);
   console.error("OpenCode MCP Server running on stdio");

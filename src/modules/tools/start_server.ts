@@ -80,6 +80,7 @@ export function registerOpencodeStartServer(server: McpServer) {
               text: JSON.stringify({
                 server_id: serverId,
                 baseUrl: instance.url,
+                base_url: instance.url,
                 directory,
                 status: "running",
                 permissions: {

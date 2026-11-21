@@ -1,5 +1,8 @@
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { mkdir, mkdtemp, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import { createServer, type Server } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -17,6 +20,7 @@ import {
   reserveWorkspace,
   runCheck,
   signalCheckProcess,
+  specialMarker,
   validateRelativeCwd,
   validateRelativePath,
   type WorkspaceSnapshot,
@@ -29,6 +33,29 @@ async function workspace(): Promise<string> {
   const directory = await mkdtemp(path.join(os.tmpdir(), "execution-report-test-"));
   directories.push(directory);
   return directory;
+}
+
+async function shortWorkspace(): Promise<string> {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "sock-"));
+  directories.push(directory);
+  return directory;
+}
+
+async function createSocketFile(socketPath: string): Promise<Server> {
+  const server = createServer();
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(socketPath, resolve);
+  });
+  return server;
+}
+
+function closeServer(server: Server): Promise<void> {
+  return new Promise((resolve) => server.close(() => resolve()));
+}
+
+function sha256(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
 }
 
 function requiredLease(token: symbol | undefined): symbol {
@@ -108,6 +135,79 @@ describe("execution report workspace evidence", () => {
     await mkdir(path.dirname(path.join(root, expected)), { recursive: true });
     await writeFile(path.join(root, expected), Buffer.alloc(32 * 1024 * 1024 + 1));
     await expect(captureWorkspace(root, [expected])).rejects.toThrow("explicit files exceeded");
+  });
+
+  it("completes inventory and verifies declared changes beside generated build output", async () => {
+    const root = await workspace();
+    await mkdir(path.join(root, ".next", "cache"), { recursive: true });
+    await writeFile(
+      path.join(root, ".next", "cache", "payload.bin"),
+      Buffer.alloc(33 * 1024 * 1024),
+    );
+    await mkdir(path.join(root, "dist"));
+    await writeFile(path.join(root, "dist", "bundle.js"), "generated");
+    await writeFile(path.join(root, "src.txt"), "source");
+    const before = await captureWorkspace(root);
+    await writeFile(path.join(root, "src.txt"), "changed");
+    const report = await captureReport(
+      before,
+      [{ path: "src.txt", change: "modified" }],
+      [],
+      "completed",
+    );
+    expect(report.evidence.complete).toBe(true);
+    expect(report.evidence.errors).toEqual([]);
+    expect(report.evidence.inventory_scope).toBe(
+      "recursive_except_git_node_modules_and_generated_build_dirs_plus_explicit_paths",
+    );
+    expect(report.changes).toEqual([
+      { path: "src.txt", change: "modified", evidence: "workspace_delta" },
+    ]);
+    expect(report.verification.state).toBe("passed");
+  });
+
+  it("skips generated build directories at nested depths with normalized names", async () => {
+    const root = await workspace();
+    const generated = [
+      path.join("apps", "web", ".next", "artifact.js"),
+      path.join("packages", "lib", "dist", "index.js"),
+      path.join("tools", "Build", "compiled.js"),
+      path.join("services", "api", "coverage", "report.html"),
+      path.join("services", "api", ".turbo", "cache.json"),
+      path.join("services", "api", ".output", "server.js"),
+      path.join("legacy", "out", "page.html"),
+      path.join("rust", "target", "debug", "binary"),
+    ];
+    for (const relative of generated) {
+      await mkdir(path.dirname(path.join(root, relative)), { recursive: true });
+      await writeFile(path.join(root, relative), "generated");
+    }
+    const real = [path.join("apps", "web", "page.tsx"), path.join("packages", "lib", "src.ts")];
+    for (const relative of real) {
+      await mkdir(path.dirname(path.join(root, relative)), { recursive: true });
+      await writeFile(path.join(root, relative), "source");
+    }
+    const paths = [...(await captureWorkspace(root)).files.keys()].sort();
+    expect(paths).toEqual(real.sort());
+  });
+
+  it("still inventories caller-declared expected paths inside skipped build directories", async () => {
+    const root = await workspace();
+    const expected = path.join("apps", "web", ".next", "routes.json");
+    await mkdir(path.dirname(path.join(root, expected)), { recursive: true });
+    const before = await captureWorkspace(root, [expected]);
+    await writeFile(path.join(root, expected), "generated");
+    const report = await captureReport(
+      before,
+      [{ path: expected, change: "created" }],
+      [],
+      "completed",
+    );
+    expect(report.evidence.complete).toBe(true);
+    expect(report.changes).toEqual([
+      { path: expected, change: "created", evidence: "workspace_delta" },
+    ]);
+    expect(report.verification.state).toBe("passed");
   });
 
   it("rejects paths and symlink-resolved expected files that escape the workspace", async () => {
@@ -237,6 +337,177 @@ describe("execution report workspace evidence", () => {
     expect(validateRelativeCwd(".")).toBe(true);
     expect(validateRelativeCwd("")).toBe(true);
     expect(validateRelativeCwd("../../outside")).toBe(false);
+  });
+});
+
+describe("special filesystem entries", () => {
+  it("marks every special file type via its lstat shape", () => {
+    const base = {
+      isSocket: () => false,
+      isFIFO: () => false,
+      isCharacterDevice: () => false,
+      isBlockDevice: () => false,
+      mode: 0o644,
+    };
+    expect(specialMarker({ ...base, isSocket: () => true })).toBe(`socket:${0o644}`);
+    expect(specialMarker({ ...base, isFIFO: () => true })).toBe(`fifo:${0o644}`);
+    expect(specialMarker({ ...base, isCharacterDevice: () => true })).toBe(`chardev:${0o644}`);
+    expect(specialMarker({ ...base, isBlockDevice: () => true })).toBe(`blockdev:${0o644}`);
+    expect(specialMarker(base)).toBe(`special:${0o644}`);
+  });
+
+  it("inventories sockets and FIFOs by marker instead of reading through them", async () => {
+    const root = await shortWorkspace();
+    await writeFile(path.join(root, "plain.txt"), "plain");
+    const socketPath = path.join(root, "daemon.sock");
+    const server = await createSocketFile(socketPath);
+    const socketInfo = await lstat(socketPath);
+    expect(socketInfo.isSocket()).toBe(true);
+    const fifoPath = path.join(root, "pipe.fifo");
+    const fifo = spawnSync("mkfifo", [fifoPath]);
+    expect(fifo.status).toBe(0);
+    const fifoInfo = await lstat(fifoPath);
+
+    const snapshot = await captureWorkspace(root);
+    expect(snapshot.files.get("daemon.sock")).toBe(sha256(`socket:${socketInfo.mode}`));
+    expect(snapshot.files.get("pipe.fifo")).toBe(sha256(`fifo:${fifoInfo.mode}`));
+    expect(snapshot.files.get("plain.txt")).toBe(sha256("plain"));
+
+    const explicit = await captureWorkspace(root, ["daemon.sock", "pipe.fifo"]);
+    expect(explicit.files.get("daemon.sock")).toBe(sha256(`socket:${socketInfo.mode}`));
+    expect(explicit.files.get("pipe.fifo")).toBe(sha256(`fifo:${fifoInfo.mode}`));
+    await closeServer(server);
+  });
+
+  it("detects socket creation and removal between snapshots", async () => {
+    const root = await shortWorkspace();
+    const before = await captureWorkspace(root);
+    const socketPath = path.join(root, "daemon.sock");
+    const server = await createSocketFile(socketPath);
+    const withSocket = await captureWorkspace(root);
+    expect(compareWorkspace(before, withSocket)).toEqual([
+      { path: "daemon.sock", change: "created", evidence: "workspace_delta" },
+    ]);
+    await closeServer(server);
+    expect(compareWorkspace(withSocket, await captureWorkspace(root))).toEqual([
+      { path: "daemon.sock", change: "deleted", evidence: "workspace_delta" },
+    ]);
+  });
+});
+
+describe("execution report without a workspace baseline", () => {
+  const passing = { executable: process.execPath, argv: ["-e", "process.exit(0)"] };
+  const failing = { executable: process.execPath, argv: ["-e", "process.exit(1)"] };
+
+  it("runs checks and reports the baseline error independently of the diff", async () => {
+    const root = await workspace();
+    const withError = await captureReport(undefined, [], [passing], "completed", undefined, {
+      root,
+      baselineError: "baseline probe failed",
+    });
+    expect(withError.verification.state).toBe("passed");
+    expect(withError.verification.checks[0]).toMatchObject({ exit_code: 0 });
+    expect(withError.evidence.complete).toBe(false);
+    expect(withError.evidence.errors).toEqual(["baseline probe failed"]);
+
+    const defaulted = await captureReport(undefined, [], [passing], "completed", undefined, {
+      root,
+    });
+    expect(defaulted.evidence.errors).toEqual(["workspace baseline unavailable"]);
+  });
+
+  it("reports unavailable when expected changes cannot be verified", async () => {
+    const root = await workspace();
+    const report = await captureReport(
+      undefined,
+      [{ path: "escape", change: "modified" }],
+      [passing],
+      "completed",
+      undefined,
+      { root },
+    );
+    expect(report.verification.state).toBe("unavailable");
+    expect(report.diagnostics).toContain(
+      "expected modified: escape could not be verified (workspace baseline unavailable)",
+    );
+  });
+
+  it("fails when a declared check fails even without a baseline", async () => {
+    const root = await workspace();
+    const report = await captureReport(undefined, [], [failing], "completed", undefined, { root });
+    expect(report.verification.state).toBe("failed");
+  });
+
+  it("stays unavailable when only expected changes are declared", async () => {
+    const root = await workspace();
+    const report = await captureReport(
+      undefined,
+      [{ path: "x.txt", change: "created" }],
+      [],
+      "completed",
+      undefined,
+      { root },
+    );
+    expect(report.verification.state).toBe("unavailable");
+  });
+
+  it("does not spawn checks when no workspace root is available", async () => {
+    const report = await captureReport(
+      undefined,
+      [],
+      [{ executable: "missing-root-check-binary", argv: [] }],
+      "completed",
+    );
+    expect(report.verification.state).toBe("failed");
+    expect(report.verification.checks).toEqual([
+      expect.objectContaining({
+        exit_code: null,
+        duration_ms: 0,
+        error: "workspace root unavailable",
+      }),
+    ]);
+  });
+
+  it("reports not_requested when nothing is requested", async () => {
+    const report = await captureReport(undefined, [], [], "completed");
+    expect(report.verification.state).toBe("not_requested");
+  });
+});
+
+describe("execution report with a failed diff capture", () => {
+  const passing = { executable: process.execPath, argv: ["-e", "process.exit(0)"] };
+  const failing = { executable: process.execPath, argv: ["-e", "process.exit(1)"] };
+  const expected = [{ path: "escape/secret.txt", change: "modified" as const }];
+
+  async function failingDiffWorkspace(): Promise<WorkspaceSnapshot> {
+    const root = await workspace();
+    const outside = await workspace();
+    await writeFile(path.join(outside, "secret.txt"), "secret");
+    await symlink(outside, path.join(root, "escape"));
+    return captureWorkspace(root);
+  }
+
+  it("keeps passing check evidence when the after-capture cannot resolve an expected path", async () => {
+    const before = await failingDiffWorkspace();
+    const report = await captureReport(before, expected, [passing], "completed");
+    expect(report.verification.state).toBe("passed");
+    expect(report.diagnostics).toContain(
+      "expected modified: escape/secret.txt could not be verified (workspace baseline unavailable)",
+    );
+    expect(report.evidence.complete).toBe(false);
+    expect(report.evidence.errors[0]).toContain("resolves outside the workspace");
+  });
+
+  it("fails when the diff is unusable and a check fails", async () => {
+    const before = await failingDiffWorkspace();
+    const report = await captureReport(before, expected, [failing], "completed");
+    expect(report.verification.state).toBe("failed");
+  });
+
+  it("reports cancelled ahead of a broken diff", async () => {
+    const before = await failingDiffWorkspace();
+    const report = await captureReport(before, expected, [passing], "cancelled");
+    expect(report.verification.state).toBe("cancelled");
   });
 });
 

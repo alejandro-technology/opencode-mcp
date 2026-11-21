@@ -21,6 +21,7 @@ beforeEach(() => {
   fs.realpath.mockReset().mockImplementation(async (value: string) => value);
   fs.lstat.mockReset().mockResolvedValue({
     isDirectory: () => false,
+    isFile: () => true,
     isSymbolicLink: () => false,
     size: 0,
   });
@@ -51,6 +52,7 @@ describe("workspace inventory hard bounds", () => {
     );
     fs.lstat.mockResolvedValue({
       isDirectory: () => false,
+      isFile: () => false,
       isSymbolicLink: () => true,
       size: 0,
     });

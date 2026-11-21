@@ -1,8 +1,10 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { asc, inArray } from "drizzle-orm";
-import { getDb, getInstanceId } from "../shared/db/index.js";
+import { getDb, getInstanceId, resolveAdapterVersion } from "../shared/db/index.js";
 import { servers as serversTable, taskRuns, tasks } from "../shared/db/schema.js";
 import { jsonResult } from "../shared/mcp-result.js";
+
+const ADAPTER_VERSION = resolveAdapterVersion();
 
 export function registerOpencodeListServers(server: McpServer) {
   server.registerTool(
@@ -73,6 +75,7 @@ export function registerOpencodeListServers(server: McpServer) {
           const base = {
             server_id: row.serverId,
             base_url: row.baseUrl,
+            baseUrl: row.baseUrl,
             port,
             directory: row.directory,
             permission_policy: row.permissionPolicy,
@@ -107,6 +110,7 @@ export function registerOpencodeListServers(server: McpServer) {
         servers: serverEntries,
         active_count: activeCount,
         total_count: rows.length,
+        adapter_version: ADAPTER_VERSION,
       });
     },
   );

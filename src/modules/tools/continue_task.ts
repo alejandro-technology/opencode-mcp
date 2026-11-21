@@ -126,6 +126,7 @@ export function registerOpencodeContinueTask(server: McpServer) {
         if (task?.directory && !lease) return jsonError({ task_id, status: "workspace_busy" });
         provisionalLease = lease;
         let baseline: WorkspaceSnapshot | undefined;
+        let baselineRoot: string | undefined;
         let baselineError: string | undefined;
         try {
           if (task?.directory)
@@ -134,6 +135,7 @@ export function registerOpencodeContinueTask(server: McpServer) {
               expected_changes?.map((item) => item.path),
             );
         } catch (error) {
+          baselineRoot = task?.directory;
           baselineError = error instanceof Error ? error.message : String(error);
         }
         const runId = randomUUID();
@@ -149,6 +151,7 @@ export function registerOpencodeContinueTask(server: McpServer) {
           message_id: messageId,
           startedAt,
           baseline,
+          baselineRoot,
           baselineError,
           expectedChanges: expected_changes as ExpectedChange[] | undefined,
           checks: checks as VerificationCheck[] | undefined,

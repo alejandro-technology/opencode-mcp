@@ -41,6 +41,10 @@ Execution reports: start_task and continue_task optionally accept expected_chang
 
 Managed worktrees are retained when tasks finish; they are never automatically cleaned up. After a task's reports finalize, call opencode_cleanup_workspace with its workspace_id. Cleanup refuses active/pending reports and dirty worktrees unless discard_changes=true; it removes only an owned worktree and preserves cached results and history. Workspace metadata appears in task and wait responses, including historical runs. Permission responders route through the selected directory and approve only registered task sessions.
 
+Worktree caveats:
+- A worktree-mode task holds a lease that also covers its source directory, so concurrent shared tasks targeting the source root can fail with workspace_busy while the worktree task runs.
+- Cleaning up a worktree whose task wrote files requires discard_changes=true; the dirty-worktree refusal is expected otherwise.
+
 Usage reports aggregate only direct assistant-message INFO metrics (input, output, reasoning, cache read/write, and OpenCode-reported cost); step-finish parts are excluded to avoid double counting. Run and session metrics are independent, based on all direct assistant messages in the session snapshot, and do not include descendant or subagent sessions. Missing/invalid metrics remain unknown and make completeness explicit. Cost has no verified currency and is not an invoice total. Historical results retain the usage snapshot captured at run finalization; its session summary is historical, not the latest session total. Live status may expose a partial snapshot with its capture time, or a diagnostic when message data is unavailable.
 
 Do not call opencode_get_task_result before the task has finished, and prefer opencode_wait_for_task over polling opencode_get_task_status in a loop.`;

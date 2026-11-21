@@ -93,6 +93,7 @@ describe("opencode_start_server", () => {
           text: JSON.stringify({
             server_id: "generated-uuid",
             baseUrl: "http://127.0.0.1:4096",
+            base_url: "http://127.0.0.1:4096",
             directory: await realpath(process.cwd()),
             status: "running",
             permissions: { external_directory: "read-only", auto_approved: true },
@@ -105,6 +106,17 @@ describe("opencode_start_server", () => {
       serverId: "generated-uuid",
       baseUrl: "http://127.0.0.1:4096",
     });
+  });
+
+  it("reports baseUrl and base_url with the same value", async () => {
+    createOpencodeServerMock.mockResolvedValue({ url: "http://127.0.0.1:4096", close: vi.fn() });
+    const fake = createFakeMcpServer();
+    registerOpencodeStartServer(fake.server);
+
+    const payload = JSON.parse((await fake.getHandler()({ port: undefined })).content[0].text);
+
+    expect(payload.base_url).toBe("http://127.0.0.1:4096");
+    expect(payload.baseUrl).toBe(payload.base_url);
   });
 
   it("stores the canonical server directory and enables session-scoped permission responders", async () => {

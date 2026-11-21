@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -11,16 +12,21 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import Database from "better-sqlite3";
 import { getTableConfig } from "drizzle-orm/sqlite-core";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   closeDb,
   getDb,
   getInstanceId,
   getRawDb,
+  INSTANCE_HEARTBEAT_INTERVAL_MS,
   isInstanceAlive,
+  markInstanceStopped,
   resetDbForTests,
+  resolveAdapterVersion,
+  resolveBuildId,
   resolveDbPath,
   resolvePackageVersion,
+  startInstanceHeartbeat,
   updateInstanceHeartbeat,
   withImmediateTx,
 } from "../../../src/modules/shared/db/index.js";
@@ -64,9 +70,11 @@ function tableNames(): string[] {
 function insertInstance(input: {
   instanceId: string;
   pid: number;
+  startedAt?: number;
   heartbeatAt?: number;
   stoppedAt?: number | null;
 }): void {
+  const startedAt = input.startedAt ?? Date.now();
   getRawDb()
     .prepare(
       "INSERT INTO mcp_instances (instance_id, pid, process_started_at, heartbeat_at, stopped_at, version) VALUES (?, ?, ?, ?, ?, ?)",
@@ -74,11 +82,54 @@ function insertInstance(input: {
     .run(
       input.instanceId,
       input.pid,
-      Date.now(),
-      input.heartbeatAt ?? Date.now(),
+      startedAt,
+      input.heartbeatAt ?? startedAt,
       input.stoppedAt ?? null,
       "test",
     );
+}
+
+function withoutGitDiscovery<T>(fn: () => T): T {
+  const previous = process.env.GIT_CEILING_DIRECTORIES;
+  process.env.GIT_CEILING_DIRECTORIES = root;
+  try {
+    return fn();
+  } finally {
+    if (previous === undefined) delete process.env.GIT_CEILING_DIRECTORIES;
+    else process.env.GIT_CEILING_DIRECTORIES = previous;
+  }
+}
+
+function withPath<T>(path: string, fn: () => T): T {
+  const previous = process.env.PATH;
+  process.env.PATH = path;
+  try {
+    return fn();
+  } finally {
+    if (previous === undefined) delete process.env.PATH;
+    else process.env.PATH = previous;
+  }
+}
+
+function initGitRepo(dir: string): void {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "1.0.0" }));
+  execFileSync("git", ["init", "-q", dir]);
+  execFileSync("git", ["-C", dir, "add", "package.json"]);
+  execFileSync("git", [
+    "-C",
+    dir,
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.com",
+    "-c",
+    "commit.gpgsign=false",
+    "commit",
+    "-q",
+    "-m",
+    "init",
+  ]);
 }
 
 beforeEach(() => {
@@ -136,9 +187,10 @@ describe("bootstrap", () => {
     expect(rows[0]).toMatchObject({
       instanceId: getInstanceId(),
       pid: process.pid,
-      version: repoVersion(),
       stoppedAt: null,
     });
+    expect(rows[0].version.startsWith(`${repoVersion()}+`)).toBe(true);
+    expect(rows[0].version.slice(`${repoVersion()}+`.length).length).toBeGreaterThan(0);
   });
 
   it("creates the parent directory with private permissions for file databases", () => {
@@ -363,6 +415,96 @@ describe("instance lifecycle", () => {
       .get(instanceId) as { heartbeat_at: number };
     expect(row.heartbeat_at).toBeGreaterThan(1);
   });
+
+  it("stamps stopped_at without closing the database", () => {
+    const instanceId = getInstanceId();
+    markInstanceStopped();
+
+    const row = getRawDb()
+      .prepare("SELECT stopped_at FROM mcp_instances WHERE instance_id = ?")
+      .get(instanceId) as { stopped_at: number | null };
+    expect(typeof row.stopped_at).toBe("number");
+  });
+
+  it("treats markInstanceStopped as a no-op when no database is open", () => {
+    resetDbForTests();
+    expect(() => markInstanceStopped()).not.toThrow();
+  });
+});
+
+describe("startInstanceHeartbeat", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("advances heartbeat_at on each tick and stops after the returned handle", () => {
+    vi.useFakeTimers();
+    const instanceId = getInstanceId();
+    const readHeartbeat = () =>
+      (
+        getRawDb()
+          .prepare("SELECT heartbeat_at FROM mcp_instances WHERE instance_id = ?")
+          .get(instanceId) as { heartbeat_at: number }
+      ).heartbeat_at;
+
+    getRawDb()
+      .prepare("UPDATE mcp_instances SET heartbeat_at = 1 WHERE instance_id = ?")
+      .run(instanceId);
+    const stop = startInstanceHeartbeat(INSTANCE_HEARTBEAT_INTERVAL_MS);
+    expect(readHeartbeat()).toBe(1);
+
+    vi.advanceTimersByTime(INSTANCE_HEARTBEAT_INTERVAL_MS);
+    expect(readHeartbeat()).toBeGreaterThan(1);
+
+    const advanced = readHeartbeat();
+    stop();
+    vi.advanceTimersByTime(INSTANCE_HEARTBEAT_INTERVAL_MS * 3);
+    expect(readHeartbeat()).toBe(advanced);
+  });
+
+  it("registers the instance and unrefs the interval timer", () => {
+    resetDbForTests();
+    const unref = vi.fn();
+    const timer = { unref } as unknown as NodeJS.Timeout;
+    const setIntervalSpy = vi.spyOn(globalThis, "setInterval").mockReturnValue(timer);
+    const clearIntervalSpy = vi
+      .spyOn(globalThis, "clearInterval")
+      .mockImplementation(() => undefined);
+
+    const stop = startInstanceHeartbeat(INSTANCE_HEARTBEAT_INTERVAL_MS);
+
+    expect(setIntervalSpy).toHaveBeenCalledWith(
+      expect.any(Function),
+      INSTANCE_HEARTBEAT_INTERVAL_MS,
+    );
+    expect(unref).toHaveBeenCalledOnce();
+    expect(getInstanceId()).toMatch(UUID_PATTERN);
+
+    stop();
+    expect(clearIntervalSpy).toHaveBeenCalledWith(timer);
+    setIntervalSpy.mockRestore();
+    clearIntervalSpy.mockRestore();
+  });
+
+  it("defaults to the exported interval", () => {
+    resetDbForTests();
+    const setIntervalSpy = vi
+      .spyOn(globalThis, "setInterval")
+      .mockImplementation(() => ({ unref: vi.fn() }) as unknown as NodeJS.Timeout);
+    const clearIntervalSpy = vi
+      .spyOn(globalThis, "clearInterval")
+      .mockImplementation(() => undefined);
+
+    const stop = startInstanceHeartbeat();
+
+    expect(setIntervalSpy).toHaveBeenCalledWith(
+      expect.any(Function),
+      INSTANCE_HEARTBEAT_INTERVAL_MS,
+    );
+    stop();
+    setIntervalSpy.mockRestore();
+    clearIntervalSpy.mockRestore();
+  });
 });
 
 describe("isInstanceAlive", () => {
@@ -429,5 +571,161 @@ describe("resolvePackageVersion", () => {
 
   it("defaults to the module directory", () => {
     expect(resolvePackageVersion()).toBe(repoVersion());
+  });
+});
+
+describe("resolveBuildId", () => {
+  it("returns the short HEAD sha of a clean fixture repository", () => {
+    const dir = join(root, "clean-repo");
+    initGitRepo(dir);
+    const sha = execFileSync("git", ["-C", dir, "rev-parse", "--short", "HEAD"], {
+      encoding: "utf8",
+    }).trim();
+
+    expect(sha).toMatch(/^[0-9a-f]+$/);
+    expect(resolveBuildId(dir)).toBe(sha);
+  });
+
+  it("appends .dirty when the fixture repository has untracked changes", () => {
+    const dir = join(root, "dirty-repo");
+    initGitRepo(dir);
+    writeFileSync(join(dir, "untracked.txt"), "dirty");
+
+    expect(resolveBuildId(dir)).toMatch(/^[0-9a-f]+\.dirty$/);
+  });
+
+  it("returns the plain sha when git status fails after a successful rev-parse", () => {
+    const dir = join(root, "status-fails");
+    const fakeBin = join(root, "status-fails-bin");
+    mkdirSync(dir, { recursive: true });
+    mkdirSync(fakeBin, { recursive: true });
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "9.9.9" }));
+    const fakeGit = join(fakeBin, "git");
+    writeFileSync(
+      fakeGit,
+      '#!/bin/sh\n[ "$3" = "rev-parse" ] && { echo abc1234; exit 0; }\nexit 1\n',
+      { mode: 0o755 },
+    );
+
+    expect(withPath(fakeBin, () => resolveBuildId(dir))).toBe("abc1234");
+  });
+
+  it("returns nogit when no package.json exists up to the root", () => {
+    expect(resolveBuildId("/")).toBe("nogit");
+  });
+
+  it("returns nogit for a package without a git repository", () => {
+    const dir = join(root, "no-git");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "9.9.9" }));
+
+    expect(withoutGitDiscovery(() => resolveBuildId(dir))).toBe("nogit");
+  });
+
+  it("returns nogit when git cannot be spawned", () => {
+    const dir = join(root, "no-git-binary");
+    const emptyBin = join(root, "empty-bin");
+    mkdirSync(dir, { recursive: true });
+    mkdirSync(emptyBin, { recursive: true });
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "9.9.9" }));
+
+    expect(withPath(emptyBin, () => resolveBuildId(dir))).toBe("nogit");
+  });
+
+  it("returns nogit when git prints an empty sha", () => {
+    const dir = join(root, "empty-output");
+    const fakeBin = join(root, "fake-bin");
+    mkdirSync(dir, { recursive: true });
+    mkdirSync(fakeBin, { recursive: true });
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "9.9.9" }));
+    const fakeGit = join(fakeBin, "git");
+    writeFileSync(fakeGit, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+
+    expect(withPath(fakeBin, () => resolveBuildId(dir))).toBe("nogit");
+  });
+
+  it("caches the default build id", () => {
+    const first = resolveBuildId();
+    expect(first.length).toBeGreaterThan(0);
+    expect(resolveBuildId()).toBe(first);
+  });
+});
+
+describe("resolveAdapterVersion", () => {
+  it("composes the package version with the build id", () => {
+    const dir = join(root, "adapter-no-git");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "9.9.9" }));
+
+    expect(withoutGitDiscovery(() => resolveAdapterVersion(dir))).toBe("9.9.9+nogit");
+  });
+
+  it("returns unknown when no package.json exists up to the root", () => {
+    expect(resolveAdapterVersion("/")).toBe("unknown");
+  });
+
+  it("caches the default adapter version", () => {
+    const first = resolveAdapterVersion();
+    expect(first.startsWith(`${repoVersion()}+`)).toBe(true);
+    expect(resolveAdapterVersion()).toBe(first);
+  });
+});
+
+describe("pruneStaleInstanceRows", () => {
+  it("stamps stopped_at on frozen rows whose pid is dead", () => {
+    getRawDb();
+    const startedAt = Date.now();
+    insertInstance({
+      instanceId: "legacy-dead",
+      pid: 2_147_483_647,
+      startedAt,
+      heartbeatAt: startedAt,
+    });
+
+    resetDbForTests();
+    getRawDb();
+
+    const row = getRawDb()
+      .prepare("SELECT stopped_at FROM mcp_instances WHERE instance_id = ?")
+      .get("legacy-dead") as { stopped_at: number | null };
+    expect(typeof row.stopped_at).toBe("number");
+  });
+
+  it("leaves frozen rows alone while their pid is alive", () => {
+    getRawDb();
+    const startedAt = Date.now();
+    insertInstance({
+      instanceId: "legacy-alive",
+      pid: process.pid,
+      startedAt,
+      heartbeatAt: startedAt,
+    });
+
+    resetDbForTests();
+    getRawDb();
+
+    const row = getRawDb()
+      .prepare("SELECT stopped_at FROM mcp_instances WHERE instance_id = ?")
+      .get("legacy-alive") as { stopped_at: number | null };
+    expect(row.stopped_at).toBeNull();
+  });
+
+  it("ignores rows with an advanced heartbeat even when the pid is dead", () => {
+    getRawDb();
+    const startedAt = Date.now();
+    insertInstance({
+      instanceId: "legacy-advanced",
+      pid: 2_147_483_647,
+      startedAt,
+      heartbeatAt: startedAt + 1,
+    });
+
+    resetDbForTests();
+    getRawDb();
+
+    const row = getRawDb()
+      .prepare("SELECT stopped_at FROM mcp_instances WHERE instance_id = ?")
+      .get("legacy-advanced") as { stopped_at: number | null };
+    expect(row.stopped_at).toBeNull();
   });
 });

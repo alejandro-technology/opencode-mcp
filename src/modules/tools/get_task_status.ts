@@ -29,7 +29,8 @@ export function registerOpencodeGetTaskStatus(server: McpServer) {
   server.registerTool(
     "opencode_get_task_status",
     {
-      description: "Get the current status of a delegated task",
+      description:
+        "Get the current status of a delegated task. Progress is included by default: partial output, the in-flight tool, and how long it has been running. Set include_progress to false to omit it.",
       inputSchema: {
         task_id: z.string().describe("Id of the task to check"),
         run_id: z
@@ -39,7 +40,9 @@ export function registerOpencodeGetTaskStatus(server: McpServer) {
         include_progress: z
           .boolean()
           .optional()
-          .describe("Include partial output and current tool progress"),
+          .describe(
+            "Include partial output and current tool progress (default true); set false to omit progress",
+          ),
       },
     },
     async ({ task_id, run_id, include_progress }) => {
@@ -80,7 +83,7 @@ export function registerOpencodeGetTaskStatus(server: McpServer) {
       }
       try {
         const result = await deriveTaskStatus(resolved.client, resolved.sessionId, task_id, {
-          includeProgress: include_progress,
+          includeProgress: include_progress ?? true,
           includeUsage: true,
         });
         return jsonResult({

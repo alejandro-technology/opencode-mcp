@@ -330,9 +330,61 @@ describe("opencode_get_task_status", () => {
       verification: { state: "not_requested" },
     });
     expect(deriveTaskStatusMock).toHaveBeenCalledWith(client, "s1", "task-1", {
-      includeProgress: undefined,
+      includeProgress: true,
       includeUsage: true,
     });
+  });
+
+  it("includes running progress by default without include_progress", async () => {
+    const client = {};
+    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
+    deriveTaskStatusMock.mockResolvedValue({
+      task_id: "task-1",
+      status: "running",
+      progress: { text_snippet: "working", tool_calls_completed: 0, current_tool_elapsed_ms: 0 },
+    });
+    const fake = createFakeMcpServer();
+    registerOpencodeGetTaskStatus(fake.server);
+    const handler = fake.getHandler();
+
+    const result = await handler({ task_id: "task-1" });
+
+    expect(JSON.parse(result.content[0].text).progress).toEqual({
+      text_snippet: "working",
+      tool_calls_completed: 0,
+      current_tool_elapsed_ms: 0,
+    });
+    expect(deriveTaskStatusMock).toHaveBeenCalledWith(client, "s1", "task-1", {
+      includeProgress: true,
+      includeUsage: true,
+    });
+  });
+
+  it("omits progress when include_progress is false", async () => {
+    const client = {};
+    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
+    deriveTaskStatusMock.mockResolvedValue({ task_id: "task-1", status: "running" });
+    const fake = createFakeMcpServer();
+    registerOpencodeGetTaskStatus(fake.server);
+    const handler = fake.getHandler();
+
+    const result = await handler({ task_id: "task-1", include_progress: false });
+
+    expect(deriveTaskStatusMock).toHaveBeenCalledWith(client, "s1", "task-1", {
+      includeProgress: false,
+      includeUsage: true,
+    });
+    expect(JSON.parse(result.content[0].text)).toEqual({
+      task_id: "task-1",
+      status: "running",
+    });
+  });
+
+  it("advertises default progress in its description", () => {
+    const fake = createFakeMcpServer();
+    registerOpencodeGetTaskStatus(fake.server);
+    const config = fake.registerTool.mock.calls[0][1] as { description: string };
+    expect(config.description).toContain("Progress is included by default");
   });
 
   it("passes includeProgress through to deriveTaskStatus when include_progress is true", async () => {

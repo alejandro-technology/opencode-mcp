@@ -6,6 +6,9 @@ const connectMock = vi.fn().mockResolvedValue(undefined);
 const registerToolsMock = vi.fn();
 const killAllServersMock = vi.fn();
 const stopRunObserversMock = vi.fn().mockResolvedValue(true);
+const stopHeartbeatMock = vi.fn();
+const startInstanceHeartbeatMock = vi.fn(() => stopHeartbeatMock);
+const markInstanceStoppedMock = vi.fn();
 
 vi.mock("@modelcontextprotocol/sdk/server/mcp.js", () => ({
   McpServer: vi.fn().mockImplementation(function McpServer() {
@@ -16,6 +19,10 @@ vi.mock("@modelcontextprotocol/sdk/server/stdio.js", () => ({
   StdioServerTransport: vi.fn().mockImplementation(function StdioServerTransport() {
     return {};
   }),
+}));
+vi.mock("../src/modules/shared/db/index.js", () => ({
+  startInstanceHeartbeat: startInstanceHeartbeatMock,
+  markInstanceStopped: markInstanceStoppedMock,
 }));
 vi.mock("../src/modules/shared/server-registry.js", () => ({
   killAllServers: killAllServersMock,
@@ -47,6 +54,9 @@ describe("index entrypoint", () => {
     registerToolsMock.mockClear();
     killAllServersMock.mockClear();
     stopRunObserversMock.mockReset().mockResolvedValue(true);
+    stopHeartbeatMock.mockClear();
+    startInstanceHeartbeatMock.mockReset().mockReturnValue(stopHeartbeatMock);
+    markInstanceStoppedMock.mockReset();
 
     processOnSpy = vi
       .spyOn(process, "on")
@@ -70,6 +80,7 @@ describe("index entrypoint", () => {
 
     expect(registerToolsMock).toHaveBeenCalledOnce();
     expect(connectMock).toHaveBeenCalledOnce();
+    expect(startInstanceHeartbeatMock).toHaveBeenCalledOnce();
     expect(handlers.has("SIGHUP")).toBe(true);
     expect(handlers.has("SIGINT")).toBe(true);
     expect(handlers.has("SIGTERM")).toBe(true);
@@ -95,6 +106,8 @@ describe("index entrypoint", () => {
     await handlers.get("SIGINT")?.("SIGINT");
 
     expect(stopRunObserversMock).toHaveBeenCalledOnce();
+    expect(stopHeartbeatMock).toHaveBeenCalledOnce();
+    expect(markInstanceStoppedMock).toHaveBeenCalledOnce();
     expect(killAllServersMock).toHaveBeenCalled();
     expect(processExitSpy).toHaveBeenCalledWith(0);
   });
@@ -112,10 +125,14 @@ describe("index entrypoint", () => {
     const shutdownCall = handlers.get("SIGTERM")?.("SIGTERM");
     expect(killAllServersMock).not.toHaveBeenCalled();
     expect(processExitSpy).not.toHaveBeenCalled();
+    expect(stopHeartbeatMock).not.toHaveBeenCalled();
+    expect(markInstanceStoppedMock).not.toHaveBeenCalled();
     await handlers.get("SIGINT")?.("SIGINT");
     expect(stopRunObserversMock).toHaveBeenCalledOnce();
     finishDrain(true);
     await shutdownCall;
+    expect(stopHeartbeatMock).toHaveBeenCalledOnce();
+    expect(markInstanceStoppedMock).toHaveBeenCalledOnce();
     expect(killAllServersMock).toHaveBeenCalledOnce();
     expect(processExitSpy).toHaveBeenCalledWith(0);
   });
@@ -127,7 +144,9 @@ describe("index entrypoint", () => {
     await handlers.get("SIGINT")?.("SIGINT");
     expect(killAllServersMock).not.toHaveBeenCalled();
     expect(processExitSpy).not.toHaveBeenCalled();
+    expect(markInstanceStoppedMock).not.toHaveBeenCalled();
     await handlers.get("SIGINT")?.("SIGINT");
+    expect(markInstanceStoppedMock).toHaveBeenCalledOnce();
     expect(killAllServersMock).toHaveBeenCalledOnce();
     expect(processExitSpy).toHaveBeenCalledWith(0);
   });
@@ -138,7 +157,36 @@ describe("index entrypoint", () => {
 
     handlers.get("exit")?.();
 
+    expect(stopHeartbeatMock).toHaveBeenCalledOnce();
+    expect(markInstanceStoppedMock).toHaveBeenCalledOnce();
     expect(killAllServersMock).toHaveBeenCalled();
+  });
+
+  it("finalizes shutdown when startup fails before the heartbeat is wired", async () => {
+    startInstanceHeartbeatMock.mockImplementationOnce(() => {
+      throw new Error("no database");
+    });
+    await import("../src/index.js");
+    await flush();
+
+    expect(markInstanceStoppedMock).toHaveBeenCalledOnce();
+    expect(killAllServersMock).toHaveBeenCalled();
+    expect(processExitSpy).toHaveBeenCalledWith(1);
+  });
+
+  it("still exits when stamping the instance fails", async () => {
+    markInstanceStoppedMock.mockImplementationOnce(() => {
+      throw new Error("db closed");
+    });
+    await import("../src/index.js");
+    await flush();
+
+    await handlers.get("SIGINT")?.("SIGINT");
+
+    expect(stopHeartbeatMock).toHaveBeenCalledOnce();
+    expect(markInstanceStoppedMock).toHaveBeenCalledOnce();
+    expect(killAllServersMock).toHaveBeenCalled();
+    expect(processExitSpy).toHaveBeenCalledWith(0);
   });
 
   it("logs and exits with code 1 when main() rejects", async () => {

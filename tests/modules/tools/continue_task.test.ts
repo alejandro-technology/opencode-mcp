@@ -194,6 +194,7 @@ describe("opencode_continue_task", () => {
       expected_changes: [{ path: "made.txt", change: "created" }],
     });
     expect(JSON.parse(result.content[0].text).status).toBe("pending");
+    expect(getTask("task-1")?.runs?.at(-1)?.baselineRoot).toBe(directory);
     expect(getTask("task-1")?.runs?.at(-1)?.baselineError).toContain("file inventory exceeded");
     expect(promptAsync).toHaveBeenCalledOnce();
     await rm(directory, { recursive: true, force: true });
@@ -307,6 +308,7 @@ describe("opencode_continue_task", () => {
       expected_changes: [{ path: "made.txt", change: "created" }],
     });
     expect(JSON.parse(result.content[0].text).status).toBe("pending");
+    expect(taskRegistry.getTask("task-1")?.runs?.at(-1)?.baselineRoot).toBe(directory);
     expect(taskRegistry.getTask("task-1")?.runs?.at(-1)?.baselineError).toBe(
       "raw continuation inventory error",
     );

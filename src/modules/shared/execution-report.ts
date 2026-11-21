@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import type { Stats } from "node:fs";
 import { lstat, readdir, readFile, readlink, realpath } from "node:fs/promises";
 import path from "node:path";
 import { getInstanceId, getRawDb, isInstanceAlive, withImmediateTx } from "./db/index.js";
@@ -41,7 +42,9 @@ export type ExecutionReport = {
   diagnostics: string[];
   evidence: {
     source: "workspace_delta";
-    inventory_scope: "recursive_except_git_and_node_modules_plus_explicit_paths";
+    inventory_scope:
+      | "recursive_except_git_node_modules_and_generated_build_dirs_plus_explicit_paths"
+      | "recursive_except_git_and_node_modules_plus_explicit_paths";
     complete: boolean;
     errors: string[];
     attribution: "uncertain_shared_workspace";
@@ -51,6 +54,16 @@ export type ExecutionReport = {
 const MAX_FILES = 20_000;
 const MAX_BYTES = 32 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 16 * 1024;
+const GENERATED_BUILD_DIRECTORIES = new Set([
+  ".next",
+  "dist",
+  "out",
+  "build",
+  "target",
+  "coverage",
+  ".turbo",
+  ".output",
+]);
 
 function insideWorkspace(root: string, candidate: string): boolean {
   const relative = path.relative(root, candidate);
@@ -184,6 +197,17 @@ export async function processGroupStates(
   });
 }
 
+/** @internal Identify non-regular filesystem entries without reading through them. */
+export function specialMarker(
+  info: Pick<Stats, "isSocket" | "isFIFO" | "isCharacterDevice" | "isBlockDevice" | "mode">,
+): string {
+  if (info.isSocket()) return `socket:${info.mode}`;
+  if (info.isFIFO()) return `fifo:${info.mode}`;
+  if (info.isCharacterDevice()) return `chardev:${info.mode}`;
+  if (info.isBlockDevice()) return `blockdev:${info.mode}`;
+  return `special:${info.mode}`;
+}
+
 export function validateRelativePath(value: string): boolean {
   return (
     value.length > 0 &&
@@ -210,13 +234,17 @@ async function walk(
     const rel = path.relative(root, full);
     if (result.size >= MAX_FILES) throw new Error(`file inventory exceeded ${MAX_FILES} entries`);
     const info = await lstat(full);
-    if (info.isDirectory()) await walk(root, full, result, budget);
-    else {
-      if (!info.isSymbolicLink() && budget.bytes + info.size > MAX_BYTES)
+    if (info.isDirectory()) {
+      if (GENERATED_BUILD_DIRECTORIES.has(entry.name.toLowerCase())) continue;
+      await walk(root, full, result, budget);
+    } else {
+      if (info.isFile() && budget.bytes + info.size > MAX_BYTES)
         throw new Error(`file inventory exceeded ${MAX_BYTES} bytes`);
       const content = info.isSymbolicLink()
         ? `symlink:${await readlink(full)}`
-        : await readFile(full);
+        : info.isFile()
+          ? await readFile(full)
+          : specialMarker(info);
       budget.bytes += typeof content === "string" ? Buffer.byteLength(content) : content.length;
       if (budget.bytes > MAX_BYTES) throw new Error(`file inventory exceeded ${MAX_BYTES} bytes`);
       result.set(rel, createHash("sha256").update(content).digest("hex"));
@@ -239,16 +267,17 @@ export async function captureWorkspace(
     const info = await lstat(full).catch(() => undefined);
     if (!info || info.isDirectory()) continue;
     const alreadyInventoried = files.has(relative);
-    if (!info.isSymbolicLink() && !alreadyInventoried && explicitBytes + info.size > MAX_BYTES)
+    if (info.isFile() && !alreadyInventoried && explicitBytes + info.size > MAX_BYTES)
       throw new Error(`explicit files exceeded ${MAX_BYTES} bytes`);
     let content: string | Buffer;
-    if (!info.isSymbolicLink()) {
+    if (info.isSymbolicLink()) content = `symlink:${await readlink(full)}`;
+    else if (info.isFile()) {
       const canonicalFile = await realpath(full);
       if (!insideWorkspace(root, canonicalFile))
         throw new Error(`expected workspace path resolves outside the workspace: ${relative}`);
       if (!alreadyInventoried) explicitBytes += info.size;
       content = await readFile(full);
-    } else content = `symlink:${await readlink(full)}`;
+    } else content = specialMarker(info);
     files.set(relative, createHash("sha256").update(content).digest("hex"));
   }
   return { root, files };
@@ -595,56 +624,91 @@ export function pruneTerminalTaskRuns(ttlMs: number): number {
 }
 
 export async function captureReport(
-  before: Awaited<ReturnType<typeof captureWorkspace>>,
+  before: Awaited<ReturnType<typeof captureWorkspace>> | undefined,
   expected: ExpectedChange[],
   checks: VerificationCheck[],
   execution: string,
   signal?: AbortSignal,
+  fallback?: { root?: string; baselineError?: string },
 ): Promise<ExecutionReport> {
+  const root = before?.root ?? fallback?.root;
   const errors: string[] = [];
   let changes: FileChange[] = [];
-  try {
-    changes = compareWorkspace(
-      before,
-      await captureWorkspace(
-        before.root,
-        expected.map((item) => item.path),
-      ),
-    );
-  } catch (error) {
-    errors.push(error instanceof Error ? error.message : String(error));
+  let missing: ExpectedChange[] = [];
+  if (before) {
+    try {
+      changes = compareWorkspace(
+        before,
+        await captureWorkspace(
+          before.root,
+          expected.map((item) => item.path),
+        ),
+      );
+      missing = expected.filter(
+        (item) =>
+          !changes.some((actual) => actual.path === item.path && actual.change === item.change),
+      );
+    } catch (error) {
+      errors.push(error instanceof Error ? error.message : String(error));
+      changes = [];
+      missing = [];
+    }
+  } else {
+    errors.push(fallback?.baselineError ?? "workspace baseline unavailable");
   }
   const results: CheckResult[] = [];
-  if (execution !== "cancelled")
-    for (const check of checks) results.push(await runCheck(check, before.root, signal));
-  const missing = expected.filter(
-    (item) => !changes.some((actual) => actual.path === item.path && actual.change === item.change),
-  );
+  if (!root)
+    for (const check of checks)
+      results.push({
+        executable: check.executable,
+        argv: check.argv,
+        exit_code: null,
+        signal: null,
+        duration_ms: 0,
+        stdout: "",
+        stderr: "",
+        stdout_truncated: false,
+        stderr_truncated: false,
+        error: "workspace root unavailable",
+      });
+  else if (execution !== "cancelled")
+    for (const check of checks) results.push(await runCheck(check, root, signal));
+  const diffUsable = before !== undefined && errors.length === 0;
   const checksPassed = results.every(
     (result) => result.exit_code === 0 && result.timed_out !== true && !result.error,
   );
-  const state = errors.length
-    ? "unavailable"
-    : execution === "cancelled" || signal?.aborted
-      ? "cancelled"
-      : execution !== "completed"
-        ? "failed"
-        : checksPassed && missing.length === 0
-          ? "passed"
-          : "failed";
+  const state: VerificationState =
+    checks.length === 0 && expected.length === 0
+      ? "not_requested"
+      : execution === "cancelled" || signal?.aborted
+        ? "cancelled"
+        : execution !== "completed"
+          ? "failed"
+          : !checksPassed
+            ? "failed"
+            : diffUsable
+              ? missing.length === 0
+                ? "passed"
+                : "failed"
+              : results.length > 0 && (expected.length === 0 || before !== undefined)
+                ? "passed"
+                : "unavailable";
   return {
     changes,
-    verification: {
-      state: checks.length || expected.length ? state : "not_requested",
-      checks: results,
-    },
+    verification: { state, checks: results },
     diagnostics: [
       ...errors,
-      ...missing.map((item) => `expected ${item.change}: ${item.path} was not observed`),
+      ...(diffUsable
+        ? missing.map((item) => `expected ${item.change}: ${item.path} was not observed`)
+        : expected.map(
+            (item) =>
+              `expected ${item.change}: ${item.path} could not be verified (workspace baseline unavailable)`,
+          )),
     ],
     evidence: {
       source: "workspace_delta",
-      inventory_scope: "recursive_except_git_and_node_modules_plus_explicit_paths",
+      inventory_scope:
+        "recursive_except_git_node_modules_and_generated_build_dirs_plus_explicit_paths",
       complete: errors.length === 0,
       errors,
       attribution: "uncertain_shared_workspace",

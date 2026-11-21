@@ -70,10 +70,132 @@ describe("opencode_cancel_task", () => {
             task_id: "task-1",
             session_id: "session-1",
             status: "cancelled",
+            cancelled: true,
           }),
         },
       ],
     });
+  });
+
+  it.each([
+    ["finalizedAt", { finalizedAt: 2 }, "completed"],
+    ["reportReady", { reportReady: true, result: undefined, executionState: "failed" }, "failed"],
+    [
+      "reportReady without state",
+      { reportReady: true, result: undefined, executionState: undefined },
+      "finalized",
+    ],
+  ])("does not abort or stamp an already-finalized run via %s", async (_label, runExtra, status) => {
+    registerTask({
+      taskId: "task-1",
+      serverId: "srv-1",
+      sessionId: "session-1",
+      currentRunId: "run-1",
+      runs: [
+        {
+          run_id: "run-1",
+          message_id: "msg-run-1",
+          startedAt: 1,
+          executionState: "completed",
+          result: {
+            task_id: "task-1",
+            run_id: "run-1",
+            status: "completed",
+            result: "done",
+          },
+          ...runExtra,
+        },
+      ],
+    });
+    const abort = vi.fn();
+    clientForTaskMock.mockReturnValue({ client: { session: { abort } }, sessionId: "session-1" });
+    const fake = createFakeMcpServer();
+    registerOpencodeCancelTask(fake.server);
+
+    const payload = JSON.parse((await fake.getHandler()({ task_id: "task-1" })).content[0].text);
+
+    expect(abort).not.toHaveBeenCalled();
+    expect(getTask("task-1")?.cancelledAt).toBeUndefined();
+    expect(payload).toEqual({
+      task_id: "task-1",
+      session_id: "session-1",
+      status: "already_finalized",
+      cancelled: false,
+      reason: "already_finalized",
+      run_status: status,
+    });
+    expect(payload).not.toHaveProperty("message");
+    expect(payload).not.toHaveProperty("error");
+    removeTask("task-1");
+  });
+
+  it.each([
+    ["task", { cancelledAt: 123 }, 123],
+    [
+      "run",
+      {
+        runs: [
+          {
+            run_id: "run-1",
+            message_id: "msg-run-1",
+            startedAt: 1,
+            cancelledAt: 123,
+          },
+        ],
+      },
+      undefined,
+    ],
+  ])("is idempotent when the %s already carries cancelledAt", async (_label, extra, expected) => {
+    registerTask({
+      taskId: "task-1",
+      serverId: "srv-1",
+      sessionId: "session-1",
+      currentRunId: "run-1",
+      ...extra,
+    } as Parameters<typeof registerTask>[0]);
+    const abort = vi.fn();
+    clientForTaskMock.mockReturnValue({ client: { session: { abort } }, sessionId: "session-1" });
+    const fake = createFakeMcpServer();
+    registerOpencodeCancelTask(fake.server);
+
+    const payload = JSON.parse((await fake.getHandler()({ task_id: "task-1" })).content[0].text);
+
+    expect(abort).not.toHaveBeenCalled();
+    expect(getTask("task-1")?.cancelledAt).toBe(expected);
+    expect(payload).toEqual({
+      task_id: "task-1",
+      session_id: "session-1",
+      status: "cancelled",
+      cancelled: false,
+      reason: "already_cancelled",
+    });
+    removeTask("task-1");
+  });
+
+  it("aborts and stamps a mid-flight run with no finalized state", async () => {
+    registerTask({
+      taskId: "task-1",
+      serverId: "srv-1",
+      sessionId: "session-1",
+      currentRunId: "run-1",
+      runs: [{ run_id: "run-1", message_id: "msg-run-1", startedAt: 1 }],
+    });
+    const abort = vi.fn().mockResolvedValue({ data: true });
+    clientForTaskMock.mockReturnValue({ client: { session: { abort } }, sessionId: "session-1" });
+    const fake = createFakeMcpServer();
+    registerOpencodeCancelTask(fake.server);
+
+    const payload = JSON.parse((await fake.getHandler()({ task_id: "task-1" })).content[0].text);
+
+    expect(abort).toHaveBeenCalledOnce();
+    expect(getTask("task-1")?.cancelledAt).toBeTypeOf("number");
+    expect(payload).toEqual({
+      task_id: "task-1",
+      session_id: "session-1",
+      status: "cancelled",
+      cancelled: true,
+    });
+    removeTask("task-1");
   });
 
   it("records cancelledAt on the registry record", async () => {

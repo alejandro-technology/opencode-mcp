@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -9,6 +10,7 @@ import * as schema from "./schema.js";
 const SCHEMA_VERSION = 2;
 const DEFAULT_BUSY_TIMEOUT_MS = 5_000;
 const PID_REUSE_STALE_MS = 7 * 24 * 60 * 60 * 1000;
+export const INSTANCE_HEARTBEAT_INTERVAL_MS = 5_000;
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 
 const DDL = `
@@ -139,7 +141,8 @@ type DbState = {
 };
 
 let state: DbState | undefined;
-let cachedPackageVersion: string | undefined;
+let cachedBuildId: string | undefined;
+let cachedAdapterVersion: string | undefined;
 
 export function resolveDbPath(): string {
   const override = process.env.OPENCODE_MCP_HISTORY_DB?.trim();
@@ -171,10 +174,80 @@ export function resolvePackageVersion(startDirectory: string = MODULE_DIR): stri
   }
 }
 
-function packageVersion(): string {
-  if (cachedPackageVersion !== undefined) return cachedPackageVersion;
-  cachedPackageVersion = resolvePackageVersion();
-  return cachedPackageVersion;
+function packageDirectory(startDirectory: string): string | undefined {
+  let dir = startDirectory;
+  for (;;) {
+    if (readVersionFile(join(dir, "package.json")) !== undefined) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) return undefined;
+    dir = parent;
+  }
+}
+
+function computeBuildId(startDirectory: string): string {
+  const pkgDir = packageDirectory(startDirectory);
+  if (pkgDir === undefined) return "nogit";
+
+  const rev = spawnSync("git", ["-C", pkgDir, "rev-parse", "--short", "HEAD"], {
+    timeout: 2_000,
+    encoding: "utf8",
+  });
+  if (rev.error || rev.status !== 0) return "nogit";
+  const sha = rev.stdout.trim();
+  if (sha === "") return "nogit";
+
+  const status = spawnSync("git", ["-C", pkgDir, "status", "--porcelain"], {
+    timeout: 2_000,
+    encoding: "utf8",
+  });
+  if (status.status === 0 && status.stdout.trim() !== "") {
+    return `${sha}.dirty`;
+  }
+  return sha;
+}
+
+/** Composes the package semver with the short git sha of the build checkout. */
+export function resolveBuildId(startDirectory: string = MODULE_DIR): string {
+  if (startDirectory === MODULE_DIR && cachedBuildId !== undefined) return cachedBuildId;
+  const buildId = computeBuildId(startDirectory);
+  if (startDirectory === MODULE_DIR) cachedBuildId = buildId;
+  return buildId;
+}
+
+/** Adapter identity: semver plus build id so same-version rebuilds are distinguishable. */
+export function resolveAdapterVersion(startDirectory: string = MODULE_DIR): string {
+  if (startDirectory === MODULE_DIR && cachedAdapterVersion !== undefined) {
+    return cachedAdapterVersion;
+  }
+  const semver = resolvePackageVersion(startDirectory);
+  const version = semver === "unknown" ? "unknown" : `${semver}+${resolveBuildId(startDirectory)}`;
+  if (startDirectory === MODULE_DIR) cachedAdapterVersion = version;
+  return version;
+}
+
+/** Stamps stopped_at on frozen legacy rows whose process is no longer alive. */
+function pruneStaleInstanceRows(sqlite: RawDatabase): void {
+  const rows = sqlite
+    .prepare(
+      "SELECT instance_id, pid FROM mcp_instances WHERE stopped_at IS NULL AND heartbeat_at = process_started_at",
+    )
+    .all() as Array<{ instance_id: string; pid: number }>;
+
+  const deadIds: string[] = [];
+  for (const row of rows) {
+    try {
+      process.kill(row.pid, 0);
+    } catch {
+      deadIds.push(row.instance_id);
+    }
+  }
+
+  if (deadIds.length === 0) return;
+
+  const placeholders = deadIds.map(() => "?").join(", ");
+  sqlite
+    .prepare(`UPDATE mcp_instances SET stopped_at = ? WHERE instance_id IN (${placeholders})`)
+    .run(Date.now(), ...deadIds);
 }
 
 function migrate(sqlite: RawDatabase): void {
@@ -210,6 +283,7 @@ function open(): DbState {
   sqlite.pragma(`busy_timeout = ${DEFAULT_BUSY_TIMEOUT_MS}`);
 
   migrate(sqlite);
+  pruneStaleInstanceRows(sqlite);
 
   const instanceId = globalThis.crypto.randomUUID();
   const now = Date.now();
@@ -217,7 +291,7 @@ function open(): DbState {
     .prepare(
       "INSERT INTO mcp_instances (instance_id, pid, process_started_at, heartbeat_at, stopped_at, version) VALUES (?, ?, ?, ?, NULL, ?)",
     )
-    .run(instanceId, process.pid, now, now, packageVersion());
+    .run(instanceId, process.pid, now, now, resolveAdapterVersion());
 
   state = { sqlite, db: drizzle(sqlite, { schema }), instanceId };
   return state;
@@ -240,6 +314,22 @@ export function updateInstanceHeartbeat(): void {
   state.sqlite
     .prepare("UPDATE mcp_instances SET heartbeat_at = ? WHERE instance_id = ?")
     .run(Date.now(), state.instanceId);
+}
+
+export function markInstanceStopped(): void {
+  if (!state) return;
+  state.sqlite
+    .prepare("UPDATE mcp_instances SET stopped_at = ? WHERE instance_id = ?")
+    .run(Date.now(), state.instanceId);
+}
+
+export function startInstanceHeartbeat(
+  intervalMs: number = INSTANCE_HEARTBEAT_INTERVAL_MS,
+): () => void {
+  open();
+  const timer = setInterval(updateInstanceHeartbeat, intervalMs);
+  timer.unref();
+  return () => clearInterval(timer);
 }
 
 export function isInstanceAlive(instanceId: string): boolean {
@@ -275,9 +365,7 @@ export function withImmediateTx<T>(fn: () => T): T {
 
 export function closeDb(): void {
   if (!state) return;
-  state.sqlite
-    .prepare("UPDATE mcp_instances SET stopped_at = ? WHERE instance_id = ?")
-    .run(Date.now(), state.instanceId);
+  markInstanceStopped();
   state.sqlite.close();
   state = undefined;
 }

@@ -846,9 +846,9 @@ describe("opencode_wait_for_task", () => {
       },
     ]);
     expect(deriveTaskStatusMock).toHaveBeenCalledTimes(3);
-    expect(
-      deriveTaskStatusMock.mock.calls.every((call) => call[3]?.includeProgress === undefined),
-    ).toBe(true);
+    expect(deriveTaskStatusMock.mock.calls.every((call) => call[3]?.includeProgress === true)).toBe(
+      true,
+    );
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -857,13 +857,15 @@ describe("opencode_wait_for_task", () => {
     clientForTaskMock.mockReturnValue({ client: {}, sessionId: "s1" });
     let enrichmentSignal: AbortSignal | undefined;
     deriveTaskStatusMock.mockImplementation(async (_client, _sessionId, taskId, options) => {
-      if (options?.includeProgress) {
-        enrichmentSignal = options.signal;
+      if (taskId === "task-1") return { task_id: taskId, status: "completed" };
+      const task2Calls = deriveTaskStatusMock.mock.calls.filter(
+        (call) => call[2] === "task-2",
+      ).length;
+      if (task2Calls > 1) {
+        enrichmentSignal = options?.signal;
         return new Promise(() => {});
       }
-      return taskId === "task-1"
-        ? { task_id: taskId, status: "completed" }
-        : { task_id: taskId, status: "running", progress: { text_snippet: "observed" } };
+      return { task_id: taskId, status: "running", progress: { text_snippet: "observed" } };
     });
     const fake = createFakeMcpServer();
     registerOpencodeWaitForTask(fake.server);
@@ -889,7 +891,7 @@ describe("opencode_wait_for_task", () => {
     });
   });
 
-  it("does not issue another progress request after the timeout", async () => {
+  it("keeps polling with progress but adds no enrichment request after the timeout", async () => {
     vi.useFakeTimers();
     const client = {};
     clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
@@ -913,36 +915,111 @@ describe("opencode_wait_for_task", () => {
     await vi.advanceTimersByTimeAsync(1000);
     await promise;
 
-    expect(includeProgressCalls.every((value) => value === undefined)).toBe(true);
+    expect(includeProgressCalls).toEqual([true, true, true]);
   });
 
-  it("falls back to the un-enriched entry when progress re-derivation fails", async () => {
+  it("includes running progress by default without include_progress", async () => {
     vi.useFakeTimers();
-    const client = {};
-    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
-    deriveTaskStatusMock.mockImplementation(async (_client, _sessionId, taskId, options) => {
-      if (options?.includeProgress) {
-        throw new Error("boom");
-      }
-      return { task_id: taskId, status: "running" };
-    });
+    clientForTaskMock.mockReturnValue({ client: {}, sessionId: "s1" });
+    deriveTaskStatusMock.mockImplementation(async (_client, _sessionId, taskId, options) => ({
+      task_id: taskId,
+      status: "running",
+      ...(options?.includeProgress
+        ? { progress: { text_snippet: "working", tool_calls_completed: 1 } }
+        : {}),
+    }));
     const fake = createFakeMcpServer();
     registerOpencodeWaitForTask(fake.server);
     const handler = fake.getHandler();
 
     const promise = handler({
-      task_ids: ["task-1"],
-      mode: "all",
+      task_ids: ["task-default-progress"],
       timeout_ms: 1000,
       poll_interval_ms: 1000,
-      include_progress: true,
     });
     await vi.advanceTimersByTimeAsync(1000);
     const result = await promise;
 
     const parsed = JSON.parse((result.content[0] as { type: string; text: string }).text);
     expect(parsed.timed_out).toBe(true);
-    expect(parsed.tasks).toEqual([{ task_id: "task-1", status: "running" }]);
+    expect(parsed.tasks).toEqual([
+      {
+        task_id: "task-default-progress",
+        status: "running",
+        progress: { text_snippet: "working", tool_calls_completed: 1 },
+      },
+    ]);
+    expect(deriveTaskStatusMock.mock.calls.every((call) => call[3]?.includeProgress === true)).toBe(
+      true,
+    );
+  });
+
+  it("omits progress when include_progress is false", async () => {
+    vi.useFakeTimers();
+    clientForTaskMock.mockReturnValue({ client: {}, sessionId: "s1" });
+    deriveTaskStatusMock.mockImplementation(async (_client, _sessionId, taskId) => ({
+      task_id: taskId,
+      status: "running",
+    }));
+    const fake = createFakeMcpServer();
+    registerOpencodeWaitForTask(fake.server);
+    const handler = fake.getHandler();
+
+    const promise = handler({
+      task_ids: ["task-no-progress"],
+      timeout_ms: 1000,
+      poll_interval_ms: 1000,
+      include_progress: false,
+    });
+    await vi.advanceTimersByTimeAsync(1000);
+    const result = await promise;
+
+    const parsed = JSON.parse((result.content[0] as { type: string; text: string }).text);
+    expect(parsed.timed_out).toBe(true);
+    expect(parsed.tasks).toEqual([{ task_id: "task-no-progress", status: "running" }]);
+    expect(
+      deriveTaskStatusMock.mock.calls.every((call) => call[3]?.includeProgress === false),
+    ).toBe(true);
+  });
+
+  it("advertises default progress in its description", () => {
+    const fake = createFakeMcpServer();
+    registerOpencodeWaitForTask(fake.server);
+    const config = fake.registerTool.mock.calls[0][1] as { description: string };
+    expect(config.description).toContain("Running tasks include progress by default");
+  });
+
+  it("falls back to the last observed status when progress enrichment fails", async () => {
+    const client = {};
+    clientForTaskMock.mockReturnValue({ client, sessionId: "s1" });
+    deriveTaskStatusMock.mockImplementation(async (_client, _sessionId, taskId) => {
+      if (taskId === "task-1") return { task_id: taskId, status: "completed" };
+      const task2Calls = deriveTaskStatusMock.mock.calls.filter(
+        (call) => call[2] === "task-2",
+      ).length;
+      if (task2Calls > 1) throw new Error("boom");
+      return {
+        task_id: taskId,
+        status: "running",
+        progress: { text_snippet: "observed" },
+      };
+    });
+    const fake = createFakeMcpServer();
+    registerOpencodeWaitForTask(fake.server);
+    const handler = fake.getHandler();
+
+    const result = await handler({
+      task_ids: ["task-1", "task-2"],
+      mode: "any",
+      include_progress: true,
+    });
+
+    const parsed = JSON.parse((result.content[0] as { type: string; text: string }).text);
+    expect(parsed.timed_out).toBe(false);
+    expect(parsed.tasks).toEqual([
+      { task_id: "task-1", status: "completed" },
+      { task_id: "task-2", status: "running", progress: { text_snippet: "observed" } },
+    ]);
   });
 
   it("enriches unfinished tasks in mode 'any' when include_progress is true", async () => {
