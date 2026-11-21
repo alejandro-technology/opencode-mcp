@@ -33,8 +33,10 @@ export type CleanupWorkspacePorts = {
 
 /**
  * Remove an already-reserved workspace. Requires the cleanup lease to still
- * be held; unregisters the associated sessions' permission scopes only after
- * the worktree itself was removed.
+ * be held. Finalizes the removal immediately after the worktree itself was
+ * removed, then unregisters the associated sessions' permission scopes; a
+ * later scope failure can no longer leave the in-memory record active while
+ * the durable row is already removed.
  */
 export async function removeWorkspace(
   ports: {
@@ -47,13 +49,13 @@ export async function removeWorkspace(
 ): Promise<void> {
   const reservation = ports.store.requireCleanupReservation(workspaceId);
   await ports.git.remove(reservation.handle, { discardChanges });
+  reservation.finalize();
   ports.permissions.unregisterSessions(
     reservation.serverId,
     reservation.executionDirectory,
     reservation.sessionIds,
   );
   ports.permissions.stopScope(reservation.serverId, reservation.executionDirectory);
-  reservation.finalize();
 }
 
 export async function cleanupWorkspace(

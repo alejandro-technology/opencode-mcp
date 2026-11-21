@@ -318,6 +318,60 @@ describe("opencode_cleanup_workspace", () => {
     expect(releaseDispatch).toHaveBeenNthCalledWith(1, "mock-task");
   });
 
+  it("finalizes the removal before a scopes failure so memory and DB stay consistent", async () => {
+    const { cleanupWorkspace: cleanupUseCase, removeWorkspace } = await import(
+      "../../../../src/modules/workspaces/application/cleanup-workspace.js"
+    );
+    const metadata = {
+      workspace_id: "mock-workspace",
+      mode: "worktree" as const,
+      source_directory: "/src",
+      execution_directory: "/work",
+      managed: true,
+      state: "active" as const,
+    };
+    const finalizeRemoval = vi.fn();
+    const unregisterSessions = vi.fn(() => {
+      throw new Error("scope failure");
+    });
+    const stopScope = vi.fn();
+    const store = {
+      metadata: vi.fn().mockReturnValueOnce({ ...metadata, state: "removed" as const }),
+      requireCleanupReservation: () => ({
+        handle: {} as never,
+        taskIds: [],
+        serverId: "mock-server",
+        executionDirectory: "/work",
+        sessionIds: [],
+        finalize: finalizeRemoval,
+      }),
+    };
+    const ports = {
+      git: {
+        create: vi.fn(),
+        describe: vi.fn(),
+        remove: vi.fn().mockResolvedValueOnce({ status: "removed" }),
+      },
+      store,
+      permissions: {
+        getServer: () => undefined,
+        registerSession: vi.fn(),
+        unregisterSessions,
+        stopScope,
+      },
+    } as unknown as Parameters<typeof removeWorkspace>[0];
+
+    await expect(removeWorkspace(ports, "mock-workspace", false)).rejects.toThrow("scope failure");
+    expect(finalizeRemoval).toHaveBeenCalledTimes(1);
+    expect(stopScope).not.toHaveBeenCalled();
+
+    const cleanupPorts = ports as unknown as Parameters<typeof cleanupUseCase>[0];
+    expect(await cleanupUseCase(cleanupPorts, { workspace_id: "mock-workspace" })).toEqual({
+      kind: "removed",
+      workspace: { ...metadata, state: "removed" },
+    });
+  });
+
   it("propagates the removed workspace onto surviving task records only", async () => {
     const { registerTask, getTask, removeTask } = await import(
       "../../../../src/modules/tasks/index.js"
