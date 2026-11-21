@@ -1,5 +1,5 @@
 import { gte } from "drizzle-orm";
-import type { UsageBreakdown, UsageMetric } from "../execution-usage.js";
+import type { UsageBreakdown, UsageMetric } from "../../usage/domain/usage.js";
 import { getDb } from "./index.js";
 import { type UsageLedgerRow, usageLedger } from "./schema.js";
 

@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import type { WorkspaceMetadata } from "../workspaces/domain/workspace-metadata.js";
 import { getDb, getRawDb, withImmediateTx } from "./db/index.js";
 import * as schema from "./db/schema.js";
 import {
@@ -14,16 +15,7 @@ import {
 } from "./permission-scopes.js";
 import { getServer } from "./server-registry.js";
 
-export type WorkspaceMetadata = {
-  workspace_id?: string;
-  mode: "shared" | "worktree";
-  source_directory: string;
-  execution_directory: string;
-  managed: boolean;
-  base_commit?: string;
-  source_dirty?: boolean;
-  state?: "active" | "removed";
-};
+export type { WorkspaceMetadata } from "../workspaces/domain/workspace-metadata.js";
 
 type ManagedWorkspaceRecord = {
   handle: GitWorkspace;

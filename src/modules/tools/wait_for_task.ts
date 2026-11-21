@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { getMaxToolTimeoutMs } from "../shared/config.js";
+import { getMaxToolTimeoutMs } from "../platform/infrastructure/config.js";
 import type { ExecutionUsageSnapshot } from "../shared/execution-usage.js";
 import { jsonError, jsonResult } from "../shared/mcp-result.js";
 import {

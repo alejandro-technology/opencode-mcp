@@ -1,10 +1,14 @@
 import type { InferSelectModel } from "drizzle-orm";
 import { index, integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import type { ExecutionReport, ExpectedChange, VerificationCheck } from "../execution-report.js";
-import type { ExecutionUsageSnapshot, UsageBreakdown } from "../execution-usage.js";
-import type { CachedTaskResult } from "../task-registry.js";
-import type { AllowanceMeters, ModelQuota } from "../usage-limits.js";
-import type { WorkspaceMetadata } from "../workspace-manager.js";
+import type { CachedTaskResult } from "../../tasks/domain/cached-task-result.js";
+import type { AllowanceMeters, ModelQuota } from "../../usage/domain/quota.js";
+import type { ExecutionUsageSnapshot, UsageBreakdown } from "../../usage/domain/usage.js";
+import type {
+  ExecutionReport,
+  ExpectedChange,
+  VerificationCheck,
+} from "../../verification/domain/execution-report.js";
+import type { WorkspaceMetadata } from "../../workspaces/domain/workspace-metadata.js";
 
 export const mcpInstances = sqliteTable("mcp_instances", {
   instanceId: text("instance_id").primaryKey(),

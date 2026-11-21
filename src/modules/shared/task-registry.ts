@@ -1,4 +1,6 @@
 import { and, eq } from "drizzle-orm";
+import type { TaskDispatchSnapshot, TaskRecord as TaskRecordModel } from "../tasks/domain/task.js";
+import type { TaskRunRecord as TaskRunRecordModel } from "../tasks/domain/task-run.js";
 import { getDb, getInstanceId, isInstanceAlive, withImmediateTx } from "./db/index.js";
 import {
   type TaskDispatchLeaseRow,
@@ -8,92 +10,26 @@ import {
   taskRuns,
   tasks,
 } from "./db/schema.js";
-import type {
-  ExecutionReport,
-  ExpectedChange,
-  VerificationCheck,
-  WorkspaceSnapshot,
-} from "./execution-report.js";
+import type { WorkspaceSnapshot } from "./execution-report.js";
 import { insertWorkspaceBaselineRows, releaseWorkspace } from "./execution-report.js";
-import type { ExecutionUsageSnapshot } from "./execution-usage.js";
-import type { WorkspaceMetadata } from "./workspace-manager.js";
 
-export interface TaskRecord {
-  taskId: string;
-  serverId: string;
-  sessionId: string;
-  /** Epoch ms when the task was started; used to detect tasks that never produced output. */
-  createdAt?: number;
-  /**
-   * Epoch ms when the task was cancelled. Without it an aborted session whose
-   * last assistant message carries a completed timestamp reports `completed`,
-   * which is indistinguishable from a task that finished on its own.
-   */
-  cancelledAt?: number;
-  /** Accepted prompt history; additive metadata for later reporting and usage. */
-  runs?: TaskRunRecord[];
-  /** Current run id, used to scope all lifecycle reads. */
-  currentRunId?: string;
-  /** Reservation prevents overlapping continuation/dispatch operations. */
-  dispatching?: boolean;
-  /** Canonical directory inherited by the server process. */
-  directory?: string;
-  workspace?: WorkspaceMetadata;
-  workspaceId?: string;
-}
+export type { CachedTaskResult } from "../tasks/domain/cached-task-result.js";
+export type { TaskDispatchSnapshot } from "../tasks/domain/task.js";
 
-export interface TaskRunRecord {
-  run_id: string;
-  message_id: string;
-  startedAt: number;
-  cancelledAt?: number;
-  finalizedAt?: number;
-  report?: ExecutionReport;
-  /** Immutable direct-message usage snapshot captured when this run was finalized. */
-  usage?: ExecutionUsageSnapshot;
-  result?: CachedTaskResult;
-  expectedChanges?: ExpectedChange[];
-  checks?: VerificationCheck[];
+/**
+ * Legacy registry view: persisted fields from tasks/domain plus the in-memory
+ * resources this process attaches (baseline map, cleanup lease, abort signal).
+ */
+export type TaskRunRecord = TaskRunRecordModel & {
   baseline?: WorkspaceSnapshot;
-  baselineRoot?: string;
-  baselineError?: string;
   workspaceLease?: symbol;
   controller?: AbortController;
-  executionState?: string;
-  reportReady?: boolean;
-  finalizationStarted?: boolean;
-  finalizationError?: string;
-  dispatchState?: "dispatching" | "accepted" | "uncertain" | "rejected";
-  dispatchError?: string;
-  agentName?: string;
-  requestedProviderId?: string;
-  requestedModelId?: string;
-  observerInstanceId?: string;
-  observerGeneration?: number;
-}
-
-export type TaskDispatchSnapshot = {
-  currentRunId?: string;
-  createdAt?: number;
-  cancelledAt?: number;
 };
 
-export type CachedTaskResult = {
-  task_id: string;
-  run_id: string;
-  status: string;
-  result: string | null;
-  error?: string;
-  message?: string;
-  usage?: ExecutionUsageSnapshot;
-  progress?: {
-    text_snippet: string;
-    tool_calls_completed: number;
-    mutating_tool_calls?: number;
-    files_touched?: string[];
-    current_tool?: string;
-    current_tool_status?: string;
-  };
+export type TaskRecord = Omit<TaskRecordModel, "runs"> & {
+  runs?: TaskRunRecord[];
+  /** Reservation prevents overlapping continuation/dispatch operations. */
+  dispatching?: boolean;
 };
 
 type RunRowInsert = typeof taskRuns.$inferInsert;

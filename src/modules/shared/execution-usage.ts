@@ -1,72 +1,22 @@
-import type { AssistantEntry } from "./opencode-client.js";
+import type { AssistantObservation } from "../platform/domain/assistant-observation.js";
+import type {
+  ExecutionUsageReport,
+  UsageBreakdown,
+  UsageMetric,
+  UsageSummary,
+} from "../usage/domain/usage.js";
 
-export type UsageMetricName =
-  | "input"
-  | "output"
-  | "reasoning"
-  | "cache_read"
-  | "cache_write"
-  | "reported_cost";
-
-export type UsageMetric = {
-  value: number | null;
-  complete: boolean;
-  missing_messages: number;
-};
-
-export type UsageBreakdown = {
-  provider_id: string | null;
-  model_id: string | null;
-  message_count: number;
-  input: UsageMetric;
-  output: UsageMetric;
-  reasoning: UsageMetric;
-  cache_read: UsageMetric;
-  cache_write: UsageMetric;
-  reported_cost: UsageMetric;
-};
-
-export type UsageSummary = {
-  message_count: number;
-  input: UsageMetric;
-  output: UsageMetric;
-  reasoning: UsageMetric;
-  cache_read: UsageMetric;
-  cache_write: UsageMetric;
-  reported_cost: UsageMetric;
-  breakdown: UsageBreakdown[];
-};
-
-export type ExecutionUsageReport = {
-  currency: null;
-  cost_label: "reported_by_opencode_not_invoiced_cost";
-  scope: {
-    session_messages: "all_direct_assistant_messages_passed";
-    run_messages: "direct_assistant_messages_parented_to_current_user_message";
-    descendants_included: false;
-    subagent_sessions_included: false;
-  };
-  run: UsageSummary | null;
-  session: UsageSummary;
-};
-
-export type ExecutionUsageSnapshot = {
-  captured_at: string;
-  snapshot_kind: "live_observation" | "run_finalization";
-  /** Null when the SDK message snapshot could not be fetched. */
-  report: ExecutionUsageReport | null;
-  diagnostic?: string;
-};
+export type {
+  ExecutionUsageReport,
+  ExecutionUsageSnapshot,
+  UsageBreakdown,
+  UsageMetric,
+  UsageMetricName,
+  UsageSummary,
+} from "../usage/domain/usage.js";
 
 type MetricKey = "input" | "output" | "reasoning" | "cache_read" | "cache_write" | "reported_cost";
-type MessageInfo = AssistantEntry["info"] & {
-  parentID?: unknown;
-  id?: unknown;
-  providerID?: unknown;
-  modelID?: unknown;
-  cost?: unknown;
-  tokens?: unknown;
-};
+type MessageInfo = AssistantObservation["info"];
 
 const METRICS: readonly MetricKey[] = [
   "input",
@@ -113,11 +63,11 @@ function metricValue(info: MessageInfo, key: MetricKey): number | null {
   return finiteMetric(tokenFields[key]);
 }
 
-function summarize(entries: AssistantEntry[]): UsageSummary {
+function summarize(entries: readonly AssistantObservation[]): UsageSummary {
   const unique = new Map<string, MessageInfo>();
   let anonymousIndex = 0;
   for (const entry of entries) {
-    const info = entry.info as MessageInfo;
+    const info = entry.info;
     const id =
       typeof info.id === "string" && info.id.length > 0
         ? info.id
@@ -146,15 +96,13 @@ function summarize(entries: AssistantEntry[]): UsageSummary {
 
 /** Aggregate only direct assistant-message INFO metrics; parts are deliberately ignored. */
 export function buildExecutionUsage(
-  entries: AssistantEntry[],
+  entries: readonly AssistantObservation[],
   currentMessageID?: string | null,
 ): ExecutionUsageReport {
   const session = summarize(entries);
   const run =
     typeof currentMessageID === "string"
-      ? summarize(
-          entries.filter((entry) => (entry.info as MessageInfo).parentID === currentMessageID),
-        )
+      ? summarize(entries.filter((entry) => entry.info.parentID === currentMessageID))
       : null;
   return {
     currency: null,

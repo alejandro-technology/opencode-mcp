@@ -3,53 +3,26 @@ import { createHash } from "node:crypto";
 import type { Stats } from "node:fs";
 import { lstat, readdir, readFile, readlink, realpath } from "node:fs/promises";
 import path from "node:path";
+import type {
+  CheckResult,
+  ExecutionReport,
+  ExpectedChange,
+  FileChange,
+  VerificationCheck,
+  VerificationState,
+  WorkspaceSnapshot,
+} from "../verification/domain/execution-report.js";
 import { getInstanceId, getRawDb, isInstanceAlive, withImmediateTx } from "./db/index.js";
 
-export type ExpectedChange = { path: string; change: "created" | "modified" | "deleted" };
-export type VerificationCheck = {
-  executable: string;
-  argv: string[];
-  cwd?: string;
-  timeout_ms?: number;
-};
-export type WorkspaceSnapshot = { root: string; files: Map<string, string> };
-export type FileChange = ExpectedChange & { evidence: "workspace_delta" };
-export type VerificationState =
-  | "not_requested"
-  | "pending"
-  | "running"
-  | "passed"
-  | "failed"
-  | "unavailable"
-  | "cancelled";
-export type CheckResult = {
-  executable: string;
-  argv: string[];
-  exit_code: number | null;
-  signal: NodeJS.Signals | null;
-  duration_ms: number;
-  stdout: string;
-  stderr: string;
-  stdout_truncated: boolean;
-  stderr_truncated: boolean;
-  timed_out?: boolean;
-  termination_confirmed?: boolean;
-  error?: string;
-};
-export type ExecutionReport = {
-  changes: FileChange[];
-  verification: { state: VerificationState; checks: CheckResult[]; execution_state?: string };
-  diagnostics: string[];
-  evidence: {
-    source: "workspace_delta";
-    inventory_scope:
-      | "recursive_except_git_node_modules_and_generated_build_dirs_plus_explicit_paths"
-      | "recursive_except_git_and_node_modules_plus_explicit_paths";
-    complete: boolean;
-    errors: string[];
-    attribution: "uncertain_shared_workspace";
-  };
-};
+export type {
+  CheckResult,
+  ExecutionReport,
+  ExpectedChange,
+  FileChange,
+  VerificationCheck,
+  VerificationState,
+  WorkspaceSnapshot,
+} from "../verification/domain/execution-report.js";
 
 const MAX_FILES = 20_000;
 const MAX_BYTES = 32 * 1024 * 1024;
