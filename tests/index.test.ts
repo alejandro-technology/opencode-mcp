@@ -24,7 +24,7 @@ vi.mock("../src/modules/shared/db/index.js", () => ({
   startInstanceHeartbeat: startInstanceHeartbeatMock,
   markInstanceStopped: markInstanceStoppedMock,
 }));
-vi.mock("../src/modules/shared/server-registry.js", () => ({
+vi.mock("../src/modules/servers/index.js", () => ({
   killAllServers: killAllServersMock,
 }));
 vi.mock("../src/modules/shared/run-observer.js", () => ({

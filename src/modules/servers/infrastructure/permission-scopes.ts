@@ -1,6 +1,8 @@
 import { createOpencodeClient } from "@opencode-ai/sdk";
-import { fetchWithDeadline, sdkResponseError } from "./opencode-client.js";
-import { type ExternalDirectoryPolicy, startPermissionResponder } from "./permissions.js";
+import type { ExternalDirectoryPolicy } from "../domain/permissions.js";
+import { fetchWithDeadline } from "./fetch-with-deadline.js";
+import { startPermissionResponder } from "./permissions.js";
+import { sdkResponseError } from "./sdk-response.js";
 import { getServer } from "./server-registry.js";
 
 /**

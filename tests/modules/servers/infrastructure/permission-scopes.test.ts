@@ -11,9 +11,9 @@ const {
   stopPermissionScope,
   stopPermissionScopesForServer,
   unregisterPermissionSession,
-} = await import("../../../src/modules/shared/permission-scopes.js");
+} = await import("../../../../src/modules/servers/infrastructure/permission-scopes.js");
 const { registerServer, removeServer } = await import(
-  "../../../src/modules/shared/server-registry.js"
+  "../../../../src/modules/servers/infrastructure/server-registry.js"
 );
 
 const fetchMock = vi.fn(async () => ({

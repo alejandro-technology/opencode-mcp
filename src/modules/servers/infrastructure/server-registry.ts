@@ -1,6 +1,6 @@
 import { and, eq, isNull } from "drizzle-orm";
-import { getDb, getInstanceId, withImmediateTx } from "./db/index.js";
-import { servers as serversTable } from "./db/schema.js";
+import { getDb, getInstanceId, withImmediateTx } from "../../shared/db/index.js";
+import { servers as serversTable } from "../../shared/db/schema.js";
 
 export interface OpencodeServerInstance {
   serverId: string;

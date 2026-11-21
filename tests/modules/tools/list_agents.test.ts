@@ -19,9 +19,7 @@ vi.mock("../../../src/modules/usage/index.js", async (importOriginal) => {
 });
 
 const { registerOpencodeListAgents } = await import("../../../src/modules/tools/list_agents.js");
-const { registerServer, killAllServers } = await import(
-  "../../../src/modules/shared/server-registry.js"
-);
+const { registerServer, killAllServers } = await import("../../../src/modules/servers/index.js");
 
 function mockClient({
   agents = { data: [] },
@@ -518,7 +516,7 @@ describe("opencode_list_agents", () => {
     }));
     vi.resetModules();
     const mod = await import("../../../src/modules/tools/list_agents.js");
-    const registry = await import("../../../src/modules/shared/server-registry.js");
+    const registry = await import("../../../src/modules/servers/index.js");
     registry.registerServer({
       serverId: "vanishing-server",
       baseUrl: "http://localhost",

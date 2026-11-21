@@ -2,11 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  getServer,
-  killAllServers,
-  registerServer,
-} from "../../../src/modules/shared/server-registry.js";
+import { getServer, killAllServers, registerServer } from "../../../src/modules/servers/index.js";
 import { registerTask, removeTask } from "../../../src/modules/shared/task-registry.js";
 import { registerOpencodeStopServer } from "../../../src/modules/tools/stop_server.js";
 import {
@@ -66,7 +62,7 @@ describe("opencode_stop_server", () => {
     vi.doMock("../../../src/modules/shared/run-observer.js", () => ({
       stopServerObservers: stopObservers,
     }));
-    const registry = await import("../../../src/modules/shared/server-registry.js");
+    const registry = await import("../../../src/modules/servers/index.js");
     const tool = await import("../../../src/modules/tools/stop_server.js");
     const close = vi.fn();
     registry.registerServer({ serverId: "stuck-check", baseUrl: "http://localhost", close });

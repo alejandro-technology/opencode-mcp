@@ -1,4 +1,10 @@
 import { eq } from "drizzle-orm";
+import {
+  getServer,
+  registerPermissionSession,
+  stopPermissionScope,
+  unregisterPermissionSession,
+} from "../servers/index.js";
 import type { WorkspaceMetadata } from "../workspaces/domain/workspace-metadata.js";
 import { getDb, getRawDb, withImmediateTx } from "./db/index.js";
 import * as schema from "./db/schema.js";
@@ -8,12 +14,6 @@ import {
   type GitWorkspace,
   removeGitWorkspace,
 } from "./git-workspace.js";
-import {
-  registerPermissionSession,
-  stopPermissionScope,
-  unregisterPermissionSession,
-} from "./permission-scopes.js";
-import { getServer } from "./server-registry.js";
 
 export type { WorkspaceMetadata } from "../workspaces/domain/workspace-metadata.js";
 

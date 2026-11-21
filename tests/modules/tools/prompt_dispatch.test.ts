@@ -16,7 +16,7 @@ async function setupHandlers(fetch: typeof globalThis.fetch) {
     observeRun: vi.fn(),
   }));
   const [servers, tasks, execution, startModule, continueModule, cancelModule] = await Promise.all([
-    import("../../../src/modules/shared/server-registry.js"),
+    import("../../../src/modules/servers/index.js"),
     import("../../../src/modules/shared/task-registry.js"),
     import("../../../src/modules/verification/index.js"),
     import("../../../src/modules/tools/start_task.js"),

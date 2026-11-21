@@ -3,9 +3,9 @@ import { resolve } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Agent, Provider } from "@opencode-ai/sdk";
 import { z } from "zod";
+import { getServer } from "../servers/index.js";
 import { jsonError, jsonResult } from "../shared/mcp-result.js";
 import { clientForServer } from "../shared/opencode-client.js";
-import { getServer } from "../shared/server-registry.js";
 import {
   type GoPlanId,
   getUsageLimits,

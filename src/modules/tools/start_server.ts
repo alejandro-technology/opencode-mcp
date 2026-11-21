@@ -4,11 +4,14 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { type Config, createOpencodeServer } from "@opencode-ai/sdk";
 import { asc, isNull } from "drizzle-orm";
 import { z } from "zod";
+import {
+  buildServerConfig,
+  getExternalDirectoryPolicy,
+  registerServer,
+  stopPermissionScopesForServer,
+} from "../servers/index.js";
 import { getDb } from "../shared/db/index.js";
 import { servers as serversTable } from "../shared/db/schema.js";
-import { stopPermissionScopesForServer } from "../shared/permission-scopes.js";
-import { buildServerConfig, getExternalDirectoryPolicy } from "../shared/permissions.js";
-import { registerServer } from "../shared/server-registry.js";
 
 const DEFAULT_PORT = 4096;
 /** Extra spawn time beyond the SDK's own 5s default; cold starts can be slow. */

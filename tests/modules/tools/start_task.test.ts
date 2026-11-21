@@ -10,9 +10,7 @@ vi.mock("node:crypto", () => ({
 }));
 
 const { registerOpencodeStartTask } = await import("../../../src/modules/tools/start_task.js");
-const { registerServer, killAllServers } = await import(
-  "../../../src/modules/shared/server-registry.js"
-);
+const { registerServer, killAllServers } = await import("../../../src/modules/servers/index.js");
 
 describe("opencode_start_task", () => {
   beforeEach(() => {
@@ -138,7 +136,7 @@ describe("opencode_start_task", () => {
     }));
     vi.resetModules();
     let mod = await import("../../../src/modules/tools/start_task.js");
-    let registry = await import("../../../src/modules/shared/server-registry.js");
+    let registry = await import("../../../src/modules/servers/index.js");
     registry.registerServer({
       serverId: "unavailable-workspace-server",
       baseUrl: "http://localhost",
@@ -173,7 +171,7 @@ describe("opencode_start_task", () => {
     }));
     vi.resetModules();
     const retry = await import("../../../src/modules/tools/start_task.js");
-    const retryRegistry = await import("../../../src/modules/shared/server-registry.js");
+    const retryRegistry = await import("../../../src/modules/servers/index.js");
     retryRegistry.registerServer({
       serverId: "session-workspace-server",
       baseUrl: "http://localhost",
@@ -211,7 +209,7 @@ describe("opencode_start_task", () => {
     }));
     vi.resetModules();
     mod = await import("../../../src/modules/tools/start_task.js");
-    registry = await import("../../../src/modules/shared/server-registry.js");
+    registry = await import("../../../src/modules/servers/index.js");
     registry.registerServer({
       serverId: "early-client-server",
       baseUrl: "http://localhost",
@@ -249,7 +247,7 @@ describe("opencode_start_task", () => {
     }));
     vi.resetModules();
     mod = await import("../../../src/modules/tools/start_task.js");
-    registry = await import("../../../src/modules/shared/server-registry.js");
+    registry = await import("../../../src/modules/servers/index.js");
     registry.registerServer({
       serverId: "worktree-error-server",
       baseUrl: "http://localhost",
@@ -307,7 +305,7 @@ describe("opencode_start_task", () => {
     vi.doMock("../../../src/modules/shared/run-observer.js", () => ({ observeRun: vi.fn() }));
     vi.resetModules();
     const mod = await import("../../../src/modules/tools/start_task.js");
-    const registry = await import("../../../src/modules/shared/server-registry.js");
+    const registry = await import("../../../src/modules/servers/index.js");
     const tasks = await import("../../../src/modules/shared/task-registry.js");
     registry.registerServer({
       serverId: "rejected-worktree-server",
@@ -357,7 +355,7 @@ describe("opencode_start_task", () => {
     vi.doMock("../../../src/modules/shared/run-observer.js", () => ({ observeRun: vi.fn() }));
     vi.resetModules();
     const mod = await import("../../../src/modules/tools/start_task.js");
-    const registry = await import("../../../src/modules/shared/server-registry.js");
+    const registry = await import("../../../src/modules/servers/index.js");
     const tasks = await import("../../../src/modules/shared/task-registry.js");
     registry.registerServer({
       serverId: "shared-rejected-server",
@@ -408,7 +406,7 @@ describe("opencode_start_task", () => {
     }));
     vi.resetModules();
     let mod = await import("../../../src/modules/tools/start_task.js");
-    let registry = await import("../../../src/modules/shared/server-registry.js");
+    let registry = await import("../../../src/modules/servers/index.js");
     registry.registerServer({
       serverId: "early-validation-server",
       baseUrl: "http://localhost",
@@ -437,7 +435,7 @@ describe("opencode_start_task", () => {
     }));
     vi.resetModules();
     mod = await import("../../../src/modules/tools/start_task.js");
-    registry = await import("../../../src/modules/shared/server-registry.js");
+    registry = await import("../../../src/modules/servers/index.js");
     registry.registerServer({
       serverId: "early-session-server",
       baseUrl: "http://localhost",
@@ -474,7 +472,7 @@ describe("opencode_start_task", () => {
     }));
     vi.resetModules();
     const mod = await import("../../../src/modules/tools/start_task.js");
-    const registry = await import("../../../src/modules/shared/server-registry.js");
+    const registry = await import("../../../src/modules/servers/index.js");
     registry.killAllServers();
     registry.registerServer({
       serverId: "srv-1",
@@ -524,7 +522,7 @@ describe("opencode_start_task", () => {
     }));
     vi.resetModules();
     const mod = await import("../../../src/modules/tools/start_task.js");
-    const registry = await import("../../../src/modules/shared/server-registry.js");
+    const registry = await import("../../../src/modules/servers/index.js");
     registry.killAllServers();
     registry.registerServer({
       serverId: "srv-1",
@@ -560,7 +558,7 @@ describe("opencode_start_task", () => {
     }));
     vi.resetModules();
     const mod = await import("../../../src/modules/tools/start_task.js");
-    const registry = await import("../../../src/modules/shared/server-registry.js");
+    const registry = await import("../../../src/modules/servers/index.js");
     registry.killAllServers();
     registry.registerServer({
       serverId: "srv-1",
@@ -594,7 +592,7 @@ describe("opencode_start_task", () => {
     vi.resetModules();
     const executionReport = await import("../../../src/modules/verification/index.js");
     const mod = await import("../../../src/modules/tools/start_task.js");
-    const registry = await import("../../../src/modules/shared/server-registry.js");
+    const registry = await import("../../../src/modules/servers/index.js");
     registry.killAllServers();
     registry.registerServer({
       serverId: "srv-1",
@@ -643,7 +641,7 @@ describe("opencode_start_task", () => {
     }));
     vi.resetModules();
     const mod = await import("../../../src/modules/tools/start_task.js");
-    const registry = await import("../../../src/modules/shared/server-registry.js");
+    const registry = await import("../../../src/modules/servers/index.js");
     registry.killAllServers();
     registry.registerServer({ serverId: "srv-1", baseUrl: "http://localhost", close: vi.fn() });
     const fake = createFakeMcpServer();
@@ -684,7 +682,7 @@ describe("opencode_start_task", () => {
     }));
     vi.resetModules();
     const mod = await import("../../../src/modules/tools/start_task.js");
-    const registry = await import("../../../src/modules/shared/server-registry.js");
+    const registry = await import("../../../src/modules/servers/index.js");
     const tasks = await import("../../../src/modules/shared/task-registry.js");
     registry.killAllServers();
     registry.registerServer({
@@ -755,7 +753,7 @@ describe("opencode_start_task", () => {
     }));
     vi.resetModules();
     const mod = await import("../../../src/modules/tools/start_task.js");
-    const registry = await import("../../../src/modules/shared/server-registry.js");
+    const registry = await import("../../../src/modules/servers/index.js");
     registry.killAllServers();
     registry.registerServer({
       serverId: "srv-1",
@@ -790,7 +788,7 @@ describe("opencode_start_task", () => {
     vi.doMock("../../../src/modules/shared/run-observer.js", () => ({ observeRun: vi.fn() }));
     vi.resetModules();
     const mod = await import("../../../src/modules/tools/start_task.js");
-    const registry = await import("../../../src/modules/shared/server-registry.js");
+    const registry = await import("../../../src/modules/servers/index.js");
     const tasks = await import("../../../src/modules/shared/task-registry.js");
     registry.killAllServers();
     registry.registerServer({
@@ -838,7 +836,7 @@ describe("opencode_start_task", () => {
     const executionReport = await import("../../../src/modules/verification/index.js");
     const blockingLease = await executionReport.reserveWorkspace(directory, true);
     const mod = await import("../../../src/modules/tools/start_task.js");
-    const registry = await import("../../../src/modules/shared/server-registry.js");
+    const registry = await import("../../../src/modules/servers/index.js");
     registry.killAllServers();
     registry.registerServer({
       serverId: "busy-server",
@@ -891,7 +889,7 @@ describe("opencode_start_task", () => {
     vi.doMock("../../../src/modules/shared/run-observer.js", () => ({ observeRun: vi.fn() }));
     vi.resetModules();
     const mod = await import("../../../src/modules/tools/start_task.js");
-    const registry = await import("../../../src/modules/shared/server-registry.js");
+    const registry = await import("../../../src/modules/servers/index.js");
     const tasks = await import("../../../src/modules/shared/task-registry.js");
     registry.registerServer({
       serverId: "order-server",
@@ -926,7 +924,7 @@ describe("opencode_start_task", () => {
     vi.resetModules();
     const executionReport = await import("../../../src/modules/verification/index.js");
     const mod = await import("../../../src/modules/tools/start_task.js");
-    const registry = await import("../../../src/modules/shared/server-registry.js");
+    const registry = await import("../../../src/modules/servers/index.js");
     registry.registerServer({
       serverId: "create-throw-server",
       baseUrl: "http://localhost",
@@ -969,7 +967,7 @@ describe("opencode_start_task", () => {
     }));
     vi.resetModules();
     const mod = await import("../../../src/modules/tools/start_task.js");
-    const registry = await import("../../../src/modules/shared/server-registry.js");
+    const registry = await import("../../../src/modules/servers/index.js");
     const tasks = await import("../../../src/modules/shared/task-registry.js");
     registry.registerServer({
       serverId: "raw-server",
@@ -1026,7 +1024,7 @@ describe("opencode_start_task", () => {
     vi.doMock("../../../src/modules/shared/run-observer.js", () => ({ observeRun: vi.fn() }));
     vi.resetModules();
     const mod = await import("../../../src/modules/tools/start_task.js");
-    const registry = await import("../../../src/modules/shared/server-registry.js");
+    const registry = await import("../../../src/modules/servers/index.js");
     const executionReport = await import("../../../src/modules/verification/index.js");
     registry.registerServer({
       serverId: "rollback-server",
@@ -1065,7 +1063,7 @@ describe("opencode_start_task", () => {
     }));
     vi.resetModules();
     const mod = await import("../../../src/modules/tools/start_task.js");
-    const registry = await import("../../../src/modules/shared/server-registry.js");
+    const registry = await import("../../../src/modules/servers/index.js");
     registry.killAllServers();
     registry.registerServer({
       serverId: "srv-1",
@@ -1103,7 +1101,7 @@ describe("opencode_start_task", () => {
     }));
     vi.resetModules();
     const mod = await import("../../../src/modules/tools/start_task.js");
-    const registry = await import("../../../src/modules/shared/server-registry.js");
+    const registry = await import("../../../src/modules/servers/index.js");
     registry.killAllServers();
     registry.registerServer({
       serverId: "srv-1",
@@ -1177,7 +1175,7 @@ describe("opencode_start_task", () => {
     vi.doMock("../../../src/modules/shared/run-observer.js", () => ({ observeRun: vi.fn() }));
     vi.resetModules();
     const mod = await import("../../../src/modules/tools/start_task.js");
-    const registry = await import("../../../src/modules/shared/server-registry.js");
+    const registry = await import("../../../src/modules/servers/index.js");
     const tasks = await import("../../../src/modules/shared/task-registry.js");
     const reports = await import("../../../src/modules/verification/index.js");
     const cleanupModule = await import("../../../src/modules/tools/cleanup_workspace.js");

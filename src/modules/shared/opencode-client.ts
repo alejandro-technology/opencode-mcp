@@ -4,29 +4,12 @@ import {
   type OpencodeClient,
   type Part,
 } from "@opencode-ai/sdk";
+import { fetchWithDeadline, getServer, sdkResponseError } from "../servers/index.js";
 import { buildExecutionUsage } from "../usage/domain/execution-usage.js";
 import type { ExecutionUsageSnapshot } from "../usage/domain/usage.js";
-import { getServer } from "./server-registry.js";
 import { getTask } from "./task-registry.js";
 
-const SDK_REQUEST_TIMEOUT_MS = 30_000;
-
-export async function fetchWithDeadline(request: Request): Promise<Response> {
-  const controller = new AbortController();
-  const abortFromRequest = () => controller.abort(request.signal.reason);
-  request.signal.addEventListener("abort", abortFromRequest, { once: true });
-  const timer = setTimeout(
-    () => controller.abort(new Error("OpenCode request deadline exceeded")),
-    SDK_REQUEST_TIMEOUT_MS,
-  );
-  timer.unref?.();
-  try {
-    return await fetch(new Request(request, { signal: controller.signal }));
-  } finally {
-    clearTimeout(timer);
-    request.signal.removeEventListener("abort", abortFromRequest);
-  }
-}
+export { sdkResponseError } from "../servers/index.js";
 
 /** Build an HTTP client for a tracked server, or undefined if the id is unknown. */
 export function clientForServer(serverId: string, directory?: string): OpencodeClient | undefined {
@@ -58,12 +41,6 @@ export interface AssistantEntry {
 
 export function isTerminalTaskStatus(status: string): boolean {
   return ["completed", "failed", "empty", "cancelled", "error"].includes(status);
-}
-
-export function sdkResponseError(response: unknown): unknown {
-  return typeof response === "object" && response !== null && "error" in response
-    ? response.error
-    : undefined;
 }
 
 /** Fetch every assistant message (with its parts) for a session, oldest first. */

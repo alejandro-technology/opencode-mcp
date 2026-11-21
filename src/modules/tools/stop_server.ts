@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { getServer, removeServer } from "../servers/index.js";
 import { stopServerObservers } from "../shared/run-observer.js";
-import { getServer, removeServer } from "../shared/server-registry.js";
 
 export function registerOpencodeStopServer(server: McpServer) {
   server.registerTool(

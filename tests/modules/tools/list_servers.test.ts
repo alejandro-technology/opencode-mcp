@@ -50,7 +50,7 @@ describe("opencode_list_servers", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const { registerServer, killAllServers } = await import(
-      "../../../src/modules/shared/server-registry.js"
+      "../../../src/modules/servers/index.js"
     );
     killAllServers();
     registerServer({
@@ -123,7 +123,7 @@ describe("opencode_list_servers", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const { registerServer, killAllServers } = await import(
-      "../../../src/modules/shared/server-registry.js"
+      "../../../src/modules/servers/index.js"
     );
     killAllServers();
     registerServer({

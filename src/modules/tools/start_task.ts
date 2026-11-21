@@ -3,16 +3,16 @@ import { realpath, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import {
+  getServer,
+  registerPermissionSession,
+  unregisterPermissionSession,
+} from "../servers/index.js";
 import { jsonError, jsonResult } from "../shared/mcp-result.js";
 import { createMessageId } from "../shared/message-id.js";
 import { clientForServer, sdkResponseError } from "../shared/opencode-client.js";
-import {
-  registerPermissionSession,
-  unregisterPermissionSession,
-} from "../shared/permission-scopes.js";
 import { sendPromptAndClassify } from "../shared/prompt-dispatch.js";
 import { observeRun } from "../shared/run-observer.js";
-import { getServer } from "../shared/server-registry.js";
 import { registerTask, removeTask, type TaskRunRecord } from "../shared/task-registry.js";
 import {
   acquireManagedWorkspaceDispatch,

@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { registerServer, removeServer } from "../../../src/modules/shared/server-registry.js";
+import { registerServer, removeServer } from "../../../src/modules/servers/index.js";
 import {
   registerTask,
   releaseTaskDispatch,

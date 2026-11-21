@@ -29,19 +29,21 @@ const getExternalDirectoryPolicyMock = vi.fn();
 const buildServerConfigMock = vi.fn();
 const startPermissionResponderMock = vi.fn();
 
-vi.mock("../../../src/modules/shared/permissions.js", () => ({
-  getExternalDirectoryPolicy: () => getExternalDirectoryPolicyMock(),
-  buildServerConfig: (...args: unknown[]) => buildServerConfigMock(...args),
-  startPermissionResponder: (...args: unknown[]) => startPermissionResponderMock(...args),
-}));
+vi.mock("../../../src/modules/servers/index.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../src/modules/servers/index.js")>();
+  return {
+    ...actual,
+    getExternalDirectoryPolicy: () => getExternalDirectoryPolicyMock(),
+    buildServerConfig: (...args: unknown[]) => buildServerConfigMock(...args),
+    startPermissionResponder: (...args: unknown[]) => startPermissionResponderMock(...args),
+  };
+});
 
 const { registerOpencodeStartServer } = await import("../../../src/modules/tools/start_server.js");
-const { getServer, killAllServers } = await import(
-  "../../../src/modules/shared/server-registry.js"
-);
+const { getServer, killAllServers } = await import("../../../src/modules/servers/index.js");
 const actualPermissions = await vi.importActual<
-  typeof import("../../../src/modules/shared/permissions.js")
->("../../../src/modules/shared/permissions.js");
+  typeof import("../../../src/modules/servers/index.js")
+>("../../../src/modules/servers/index.js");
 const actualFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
 
 const originalArgv = [...process.argv];
