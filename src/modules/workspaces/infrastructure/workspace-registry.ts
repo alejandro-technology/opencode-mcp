@@ -14,6 +14,7 @@ import type {
 import type { GitWorkspace } from "../domain/git-workspace.js";
 import type { WorkspaceMetadata } from "../domain/workspace-metadata.js";
 import { workspaceMetadataFromHandle } from "../domain/workspace-metadata.js";
+import { ownedGitWorkspace } from "./git-worktree.js";
 
 type ManagedWorkspaceRecord = {
   handle: GitWorkspace;
@@ -41,17 +42,8 @@ export function hydrateWorkspaceRecord(workspaceId: string): ManagedWorkspaceRec
     return undefined;
   }
   if (!row) return undefined;
-
-  const handle: GitWorkspace = {
-    id: row.workspaceId,
-    sourceDirectory: row.sourceDirectory,
-    repositoryDirectory: row.repositoryDirectory,
-    worktreeDirectory: row.worktreeDirectory,
-    executionDirectory: row.executionDirectory,
-    baseCommit: row.baseCommit,
-    sourceDirty: row.sourceDirty,
-    managed: true,
-  };
+  const handle = ownedGitWorkspace(row.workspaceId);
+  if (!handle) return undefined;
 
   let taskIds = new Set<string>();
   try {

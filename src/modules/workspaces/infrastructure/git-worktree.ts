@@ -216,13 +216,26 @@ export function hydrateGitWorkspace(id: string): GitWorkspace | undefined {
     managed: true,
   };
   handles.set(id, { workspace, runGit: gitRunner("git") });
-  return { ...workspace };
+  return workspace;
+}
+
+/**
+ * Return the handle stored in the handles Map for `id`, hydrating it from
+ * SQLite when absent. Unlike `getGitWorkspaceById`, the stored object itself
+ * is returned (no defensive copy) so ownership identity checks keep holding
+ * across re-hydration.
+ */
+export function ownedGitWorkspace(id: string): GitWorkspace | undefined {
+  const existing = handles.get(id);
+  if (existing) return existing.workspace;
+  return hydrateGitWorkspace(id);
 }
 
 export function getGitWorkspaceById(id: string): GitWorkspace | undefined {
   const existing = handles.get(id);
   if (existing) return { ...existing.workspace };
-  return hydrateGitWorkspace(id);
+  const hydrated = hydrateGitWorkspace(id);
+  return hydrated ? { ...hydrated } : undefined;
 }
 
 export function describeGitWorkspace(handle: GitWorkspace): GitWorkspace {

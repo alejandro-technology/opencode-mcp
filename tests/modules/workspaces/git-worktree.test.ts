@@ -374,6 +374,7 @@ describe("git workspace uncovered branches", () => {
     process.env.OPENCODE_MCP_HISTORY_DB = dbDir;
     resetDbForTests();
     expect(hydrateGitWorkspace("missing")).toBeUndefined();
+    expect(getGitWorkspaceById("missing")).toBeUndefined();
     resetDbForTests();
     if (previousDb === undefined) delete process.env.OPENCODE_MCP_HISTORY_DB;
     else process.env.OPENCODE_MCP_HISTORY_DB = previousDb;

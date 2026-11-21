@@ -12,6 +12,7 @@ import { registerServer, removeServer } from "../../../src/modules/servers/index
 import {
   acquireManagedWorkspaceDispatch,
   associateManagedWorkspaceTask,
+  cleanupWorkspace,
   createManagedWorkspace,
   hydrateWorkspaceRecord,
   managedWorkspaceTaskIds,
@@ -19,6 +20,7 @@ import {
   releaseManagedWorkspaceCleanup,
   removeManagedWorkspace,
   reserveManagedWorkspaceCleanup,
+  resetGitWorkspaceForTests,
   resetWorkspaceManagerForTests,
   sharedWorkspaceMetadata,
   workspaceMetadata,
@@ -202,6 +204,32 @@ describe("cross-restart workspace re-hydration", () => {
     resetWorkspaceManagerForTests();
     if (previousDb === undefined) delete process.env.OPENCODE_MCP_HISTORY_DB;
     else process.env.OPENCODE_MCP_HISTORY_DB = previousDb;
+  });
+
+  it("keeps cleanup ownership across restarts with a dirty worktree", async () => {
+    const { root, source } = await gitFixture();
+    const metadata = await createManagedWorkspace(root, source);
+    const id = workspaceID(metadata);
+    resetWorkspaceManagerForTests();
+    resetGitWorkspaceForTests();
+    await writeFile(join(metadata.execution_directory, "untracked.txt"), "dirty\n");
+    const first = await cleanupWorkspace({ workspace_id: id, discard_changes: false });
+    expect(first).toMatchObject({ kind: "error", status: "dirty" });
+    const second = await cleanupWorkspace({ workspace_id: id, discard_changes: true });
+    expect(second.kind).toBe("removed");
+  });
+
+  it("does not re-hydrate records for removed workspace rows", async () => {
+    const { root, source } = await gitFixture();
+    const metadata = await createManagedWorkspace(root, source);
+    const id = workspaceID(metadata);
+    const cleanup = reserveManagedWorkspaceCleanup(id);
+    if (!cleanup) throw new Error("workspace cleanup reservation failed");
+    await removeManagedWorkspace(id, true);
+    resetWorkspaceManagerForTests();
+    resetGitWorkspaceForTests();
+    expect(hydrateWorkspaceRecord(id)).toBeUndefined();
+    expect(workspaceMetadata(id)).toBeUndefined();
   });
 });
 
