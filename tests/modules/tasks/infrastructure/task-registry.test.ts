@@ -1,7 +1,9 @@
+import { execFile } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { promisify } from "node:util";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getRawDb,
   resetDbForTests,
@@ -21,7 +23,13 @@ import {
   type TaskRecord,
   tasksForServer,
 } from "../../../../src/modules/tasks/index.js";
-import { releaseWorkspace, reserveWorkspace } from "../../../../src/modules/verification/index.js";
+import {
+  releaseWorkspace,
+  reserveWorkspace,
+  runCheck,
+} from "../../../../src/modules/verification/index.js";
+
+const execFileAsync = promisify(execFile);
 
 function makeTask(overrides: Partial<TaskRecord> = {}): TaskRecord {
   return {
@@ -73,6 +81,74 @@ describe("task-registry", () => {
     expect(afterRemoval).toBeDefined();
     if (!afterRemoval) throw new Error("expected workspace lease after task removal");
     releaseWorkspace(afterRemoval);
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it("keeps the workspace lease held while a child check drains after removing a task", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "task-removal-drain-"));
+    const lease = await reserveWorkspace(directory, true);
+    if (!lease) throw new Error("expected workspace lease");
+    const controller = new AbortController();
+    // Unique argv so the probe below can find this exact child process.
+    const marker = "5.0137";
+    const check = runCheck(
+      { executable: "sleep", argv: [marker], timeout_ms: 30_000 },
+      directory,
+      controller.signal,
+    );
+    // runCheck registers its drain only after its realpath awaits; wait for the child to exist.
+    await vi.waitFor(async () => {
+      const { stdout } = await execFileAsync("pgrep", ["-f", `sleep ${marker}`]);
+      expect(stdout.trim()).not.toBe("");
+    });
+    registerTask({
+      ...makeTask({ taskId: "task-draining-check" }),
+      currentRunId: "run-drain",
+      runs: [
+        {
+          run_id: "run-drain",
+          message_id: "msg-drain",
+          startedAt: 1,
+          workspaceLease: lease,
+          controller,
+        },
+      ],
+    });
+    removeTask("task-draining-check");
+    expect(controller.signal.aborted).toBe(true);
+    // Lease must still be held while the check process is draining.
+    expect(await reserveWorkspace(directory, true)).toBeUndefined();
+    await check;
+    await vi.waitFor(async () => {
+      const probe = await reserveWorkspace(directory, true);
+      expect(probe).toBeDefined();
+      if (probe) releaseWorkspace(probe);
+    });
+    const reacquired = await reserveWorkspace(directory, true);
+    expect(reacquired).toBeDefined();
+    if (reacquired) releaseWorkspace(reacquired);
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it("releases the workspace lease immediately when the removed run has no controller", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "task-removal-no-controller-"));
+    const lease = await reserveWorkspace(directory, true);
+    registerTask({
+      ...makeTask({ taskId: "task-without-controller" }),
+      currentRunId: "run-no-controller",
+      runs: [
+        {
+          run_id: "run-no-controller",
+          message_id: "msg-no-controller",
+          startedAt: 1,
+          workspaceLease: lease,
+        },
+      ],
+    });
+    removeTask("task-without-controller");
+    const afterRemoval = await reserveWorkspace(directory, true);
+    expect(afterRemoval).toBeDefined();
+    if (afterRemoval) releaseWorkspace(afterRemoval);
     await rm(directory, { recursive: true, force: true });
   });
 

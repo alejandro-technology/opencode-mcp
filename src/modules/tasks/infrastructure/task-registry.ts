@@ -12,7 +12,11 @@ import {
   withImmediateTx,
 } from "../../platform/index.js";
 import type { WorkspaceSnapshot } from "../../verification/index.js";
-import { insertWorkspaceBaselineRows, releaseWorkspace } from "../../verification/index.js";
+import {
+  abortAndDrainChecks,
+  insertWorkspaceBaselineRows,
+  releaseWorkspace,
+} from "../../verification/index.js";
 import type { TaskDispatchSnapshot, TaskRecord as TaskRecordModel } from "../domain/task.js";
 import type { TaskRunRecord as TaskRunRecordModel } from "../domain/task-run.js";
 
@@ -376,7 +380,17 @@ export function removeTask(taskId: string) {
   }
   for (const run of task?.runs ?? []) {
     run.controller?.abort(new Error("task removed"));
-    if (run.workspaceLease) releaseWorkspace(run.workspaceLease);
+    if (run.workspaceLease) {
+      const lease = run.workspaceLease;
+      run.workspaceLease = undefined;
+      if (run.controller) {
+        // Hold the lease until in-flight check processes drain (or the deadline
+        // escalates them to SIGKILL). abortAndDrainChecks never rejects.
+        void abortAndDrainChecks(run.controller, 5_000).finally(() => releaseWorkspace(lease));
+      } else {
+        releaseWorkspace(lease);
+      }
+    }
   }
   withImmediateTx(() => {
     getDb().delete(taskDispatchLeases).where(eq(taskDispatchLeases.taskId, taskId)).run();
