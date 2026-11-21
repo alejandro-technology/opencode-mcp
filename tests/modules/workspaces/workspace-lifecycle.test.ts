@@ -1,9 +1,11 @@
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdirSync, rmSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { getInstanceId } from "../../../src/modules/platform/index.js";
 import {
   getRawDb,
   resetDbForTests,
@@ -25,6 +27,7 @@ import {
   sharedWorkspaceMetadata,
   workspaceMetadata,
 } from "../../../src/modules/workspaces/index.js";
+import { registerWorkspaceRecord } from "../../../src/modules/workspaces/infrastructure/workspace-registry.js";
 
 const roots: string[] = [];
 
@@ -230,6 +233,198 @@ describe("cross-restart workspace re-hydration", () => {
     resetGitWorkspaceForTests();
     expect(hydrateWorkspaceRecord(id)).toBeUndefined();
     expect(workspaceMetadata(id)).toBeUndefined();
+  });
+
+  function staleDbFixtureMetadata(root: string): {
+    dbFile: string;
+    previousDb: string | undefined;
+  } {
+    const dbFile = join(root, "history.sqlite");
+    const previousDb = process.env.OPENCODE_MCP_HISTORY_DB;
+    process.env.OPENCODE_MCP_HISTORY_DB = dbFile;
+    resetDbForTests();
+    return { dbFile, previousDb };
+  }
+
+  function reloadStaleDbFixture(dbFile: string): void {
+    resetDbForTests();
+    resetWorkspaceManagerForTests();
+    process.env.OPENCODE_MCP_HISTORY_DB = dbFile;
+    getRawDb();
+  }
+
+  function teardownStaleDbFixture(previousDb: string | undefined): void {
+    resetDbForTests();
+    resetWorkspaceManagerForTests();
+    if (previousDb === undefined) delete process.env.OPENCODE_MCP_HISTORY_DB;
+    else process.env.OPENCODE_MCP_HISTORY_DB = previousDb;
+  }
+
+  function insertLiveInstance(instanceId: string): void {
+    const now = Date.now();
+    getRawDb()
+      .prepare(
+        "INSERT INTO mcp_instances (instance_id, pid, process_started_at, heartbeat_at, stopped_at, version) VALUES (?, ?, ?, ?, ?, ?)",
+      )
+      .run(instanceId, process.pid, now, now, null, "test");
+  }
+
+  function stampCleaningLease(workspaceId: string, ownerInstanceId: string): void {
+    getRawDb()
+      .prepare("UPDATE workspaces SET state='cleaning', owner_instance_id=? WHERE workspace_id=?")
+      .run(ownerInstanceId, workspaceId);
+  }
+
+  function stampLeaseOwner(workspaceId: string, ownerInstanceId: string): void {
+    getRawDb()
+      .prepare("UPDATE workspaces SET owner_instance_id=? WHERE workspace_id=?")
+      .run(ownerInstanceId, workspaceId);
+  }
+
+  function rawWorkspaceRow(
+    workspaceId: string,
+  ): { state: string; owner_instance_id: string } | undefined {
+    return getRawDb()
+      .prepare("SELECT state, owner_instance_id FROM workspaces WHERE workspace_id=?")
+      .get(workspaceId) as { state: string; owner_instance_id: string } | undefined;
+  }
+
+  function capturedWorkspaceHandle(workspaceId: string) {
+    const record = hydrateWorkspaceRecord(workspaceId);
+    if (!record) throw new Error("workspace record was not hydrated");
+    resetWorkspaceManagerForTests();
+    return record.handle;
+  }
+
+  it("recovers a cleaning lease orphaned by a dead instance", async () => {
+    const { root, source } = await gitFixture();
+    const { dbFile, previousDb } = staleDbFixtureMetadata(root);
+    const metadata = await createManagedWorkspace(root, source);
+    const id = workspaceID(metadata);
+    stampCleaningLease(id, randomUUID());
+    reloadStaleDbFixture(dbFile);
+    const record = hydrateWorkspaceRecord(id);
+    expect(record?.state).toBe("active");
+    const cleanup = reserveManagedWorkspaceCleanup(id);
+    expect(cleanup).toBeDefined();
+    expect(rawWorkspaceRow(id)).toMatchObject({
+      state: "cleaning",
+      owner_instance_id: getInstanceId(),
+    });
+    releaseManagedWorkspaceCleanup(id);
+    expect(rawWorkspaceRow(id)).toMatchObject({ state: "active" });
+    teardownStaleDbFixture(previousDb);
+  });
+
+  it("does not stomp a cleaning lease held by a live foreign instance in the claim", async () => {
+    const { root, source } = await gitFixture();
+    const { dbFile, previousDb } = staleDbFixtureMetadata(root);
+    const metadata = await createManagedWorkspace(root, source);
+    const id = workspaceID(metadata);
+    const handle = capturedWorkspaceHandle(id);
+    const liveOwnerId = randomUUID();
+    insertLiveInstance(liveOwnerId);
+    stampCleaningLease(id, liveOwnerId);
+    reloadStaleDbFixture(dbFile);
+    registerWorkspaceRecord(handle, root);
+    expect(reserveManagedWorkspaceCleanup(id)).toBeUndefined();
+    expect(rawWorkspaceRow(id)).toMatchObject({
+      state: "cleaning",
+      owner_instance_id: liveOwnerId,
+    });
+    teardownStaleDbFixture(previousDb);
+  });
+
+  it("keeps a cleaning lease held by this instance in the claim", async () => {
+    const { root, source } = await gitFixture();
+    const { dbFile, previousDb } = staleDbFixtureMetadata(root);
+    const metadata = await createManagedWorkspace(root, source);
+    const id = workspaceID(metadata);
+    const handle = capturedWorkspaceHandle(id);
+    reloadStaleDbFixture(dbFile);
+    registerWorkspaceRecord(handle, root);
+    stampCleaningLease(id, getInstanceId());
+    expect(reserveManagedWorkspaceCleanup(id)).toBeUndefined();
+    expect(rawWorkspaceRow(id)).toMatchObject({
+      state: "cleaning",
+      owner_instance_id: getInstanceId(),
+    });
+    teardownStaleDbFixture(previousDb);
+  });
+
+  it("keeps a cleaning lease held by this instance while hydrating", async () => {
+    const { root, source } = await gitFixture();
+    const { dbFile, previousDb } = staleDbFixtureMetadata(root);
+    const metadata = await createManagedWorkspace(root, source);
+    const id = workspaceID(metadata);
+    reloadStaleDbFixture(dbFile);
+    stampCleaningLease(id, getInstanceId());
+    expect(hydrateWorkspaceRecord(id)?.state).toBe("cleaning");
+    expect(reserveManagedWorkspaceCleanup(id)).toBeUndefined();
+    teardownStaleDbFixture(previousDb);
+  });
+
+  it("keeps a cleaning lease held by a live foreign instance while hydrating", async () => {
+    const { root, source } = await gitFixture();
+    const { dbFile, previousDb } = staleDbFixtureMetadata(root);
+    const metadata = await createManagedWorkspace(root, source);
+    const id = workspaceID(metadata);
+    const liveOwnerId = randomUUID();
+    insertLiveInstance(liveOwnerId);
+    stampCleaningLease(id, liveOwnerId);
+    reloadStaleDbFixture(dbFile);
+    expect(hydrateWorkspaceRecord(id)?.state).toBe("cleaning");
+    expect(reserveManagedWorkspaceCleanup(id)).toBeUndefined();
+    expect(rawWorkspaceRow(id)).toMatchObject({
+      state: "cleaning",
+      owner_instance_id: liveOwnerId,
+    });
+    teardownStaleDbFixture(previousDb);
+  });
+
+  it("rejects a claim when a live process re-claimed between the gate and the transaction", async () => {
+    const { root, source } = await gitFixture();
+    const { dbFile, previousDb } = staleDbFixtureMetadata(root);
+    const metadata = await createManagedWorkspace(root, source);
+    const id = workspaceID(metadata);
+    stampCleaningLease(id, randomUUID());
+    reloadStaleDbFixture(dbFile);
+    expect(hydrateWorkspaceRecord(id)?.state).toBe("active");
+    const reclaimerId = randomUUID();
+    insertLiveInstance(reclaimerId);
+    stampLeaseOwner(id, reclaimerId);
+    expect(reserveManagedWorkspaceCleanup(id)).toBeUndefined();
+    expect(rawWorkspaceRow(id)).toMatchObject({
+      state: "cleaning",
+      owner_instance_id: reclaimerId,
+    });
+    teardownStaleDbFixture(previousDb);
+  });
+
+  it("returns undefined when the workspace row disappears before the claim", async () => {
+    const { root, source } = await gitFixture();
+    const { dbFile, previousDb } = staleDbFixtureMetadata(root);
+    const metadata = await createManagedWorkspace(root, source);
+    const id = workspaceID(metadata);
+    stampCleaningLease(id, randomUUID());
+    reloadStaleDbFixture(dbFile);
+    expect(hydrateWorkspaceRecord(id)?.state).toBe("active");
+    getRawDb().prepare("DELETE FROM workspaces WHERE workspace_id=?").run(id);
+    expect(reserveManagedWorkspaceCleanup(id)).toBeUndefined();
+    teardownStaleDbFixture(previousDb);
+  });
+
+  it("returns undefined when the row is removed while the memory record is active", async () => {
+    const { root, source } = await gitFixture();
+    const { dbFile, previousDb } = staleDbFixtureMetadata(root);
+    const metadata = await createManagedWorkspace(root, source);
+    const id = workspaceID(metadata);
+    const handle = capturedWorkspaceHandle(id);
+    reloadStaleDbFixture(dbFile);
+    registerWorkspaceRecord(handle, root);
+    getRawDb().prepare("UPDATE workspaces SET state='removed' WHERE workspace_id=?").run(id);
+    expect(reserveManagedWorkspaceCleanup(id)).toBeUndefined();
+    teardownStaleDbFixture(previousDb);
   });
 });
 

@@ -2,10 +2,19 @@
  * Infrastructure: managed workspace records — the process-wide single
  * instance of the workspace Map, its SQLite re-hydration, task/session
  * association, dispatch counters and the short synchronous cleanup-lease
- * state machine (BEGIN IMMEDIATE, state 'active' -> 'cleaning' -> 'removed').
+ * state machine (BEGIN IMMEDIATE, state 'active' -> 'cleaning' ->
+ * 'removed'; orphaned 'cleaning' leases from dead owner instances are
+ * reclaimable when hydrating and on the cleanup claim).
  */
 import { eq } from "drizzle-orm";
-import { getDb, getRawDb, schema, withImmediateTx } from "../../platform/index.js";
+import {
+  getDb,
+  getInstanceId,
+  getRawDb,
+  isInstanceAlive,
+  schema,
+  withImmediateTx,
+} from "../../platform/index.js";
 import type {
   CleanupReservation,
   WorkspaceRecordView,
@@ -38,6 +47,14 @@ export function hydrateWorkspaceRecord(workspaceId: string): ManagedWorkspaceRec
       .from(schema.workspaces)
       .where(eq(schema.workspaces.workspaceId, workspaceId))
       .all()[0];
+    if (
+      row?.state === "cleaning" &&
+      row.ownerInstanceId !== getInstanceId() &&
+      !isInstanceAlive(row.ownerInstanceId)
+    ) {
+      // Orphaned cleanup lease from a dead owner: treat as recoverable.
+      row = { ...row, state: "active" };
+    }
   } catch {
     return undefined;
   }
@@ -110,11 +127,27 @@ export function reserveWorkspaceCleanup(workspaceId: string): CleanupReservation
   if (record.state !== "active" || record.activeDispatches > 0) return undefined;
   let changed = false;
   try {
-    const result = withImmediateTx(() =>
-      getRawDb()
-        .prepare("UPDATE workspaces SET state='cleaning' WHERE workspace_id=? AND state='active'")
-        .run(workspaceId),
-    );
+    const result = withImmediateTx(() => {
+      const claim = getRawDb()
+        .prepare(
+          "UPDATE workspaces SET state='cleaning', owner_instance_id=? WHERE workspace_id=? AND state='active'",
+        )
+        .run(getInstanceId(), workspaceId);
+      if (claim.changes > 0) return claim;
+      const row = getRawDb()
+        .prepare("SELECT state, owner_instance_id FROM workspaces WHERE workspace_id=?")
+        .get(workspaceId) as { state: string; owner_instance_id: string } | undefined;
+      if (row?.state !== "cleaning") return claim;
+      if (row.owner_instance_id === getInstanceId() || isInstanceAlive(row.owner_instance_id)) {
+        return claim; // live owner (or ourselves): the lease is legitimately held
+      }
+      // Dead owner: reclaim the orphaned lease for this instance.
+      return getRawDb()
+        .prepare(
+          "UPDATE workspaces SET state='cleaning', owner_instance_id=? WHERE workspace_id=? AND state='cleaning' AND owner_instance_id=?",
+        )
+        .run(getInstanceId(), workspaceId, row.owner_instance_id);
+    });
     changed = result.changes > 0;
   } catch {
     return undefined;
