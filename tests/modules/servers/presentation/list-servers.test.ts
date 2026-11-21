@@ -1,9 +1,13 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getDb, getInstanceId, resetDbForTests } from "../../../src/modules/shared/db/index.js";
-import { servers as serversTable, taskRuns, tasks } from "../../../src/modules/shared/db/schema.js";
-import { registerOpencodeListServers } from "../../../src/modules/tools/list_servers.js";
-import { createFakeMcpServer } from "../../../src/test-utils/fake-mcp-server.js";
+import { registerOpencodeListServers } from "../../../../src/modules/servers/index.js";
+import { getDb, getInstanceId, resetDbForTests } from "../../../../src/modules/shared/db/index.js";
+import {
+  servers as serversTable,
+  taskRuns,
+  tasks,
+} from "../../../../src/modules/shared/db/schema.js";
+import { createFakeMcpServer } from "../../../../src/test-utils/fake-mcp-server.js";
 
 describe("opencode_list_servers", () => {
   beforeEach(() => {
@@ -18,7 +22,7 @@ describe("opencode_list_servers", () => {
 
   it("returns an empty listing when no servers are known", async () => {
     const { version } = JSON.parse(
-      readFileSync(new URL("../../../package.json", import.meta.url), "utf8"),
+      readFileSync(new URL("../../../../package.json", import.meta.url), "utf8"),
     );
     const fake = createFakeMcpServer();
     registerOpencodeListServers(fake.server);
@@ -34,7 +38,7 @@ describe("opencode_list_servers", () => {
 
   it("reports adapter_version matching package.json plus a build id", async () => {
     const { version } = JSON.parse(
-      readFileSync(new URL("../../../package.json", import.meta.url), "utf8"),
+      readFileSync(new URL("../../../../package.json", import.meta.url), "utf8"),
     );
     const fake = createFakeMcpServer();
     registerOpencodeListServers(fake.server);
@@ -50,7 +54,7 @@ describe("opencode_list_servers", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const { registerServer, killAllServers } = await import(
-      "../../../src/modules/servers/index.js"
+      "../../../../src/modules/servers/index.js"
     );
     killAllServers();
     registerServer({
@@ -123,7 +127,7 @@ describe("opencode_list_servers", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const { registerServer, killAllServers } = await import(
-      "../../../src/modules/servers/index.js"
+      "../../../../src/modules/servers/index.js"
     );
     killAllServers();
     registerServer({

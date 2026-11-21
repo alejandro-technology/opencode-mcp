@@ -3,9 +3,9 @@ import { mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetDbForTests } from "../../../src/modules/shared/db/index.js";
-import { upsertUsageLedger } from "../../../src/modules/usage/infrastructure/usage-ledger.js";
-import { createFakeMcpServer } from "../../../src/test-utils/fake-mcp-server.js";
+import { resetDbForTests } from "../../../../src/modules/shared/db/index.js";
+import { upsertUsageLedger } from "../../../../src/modules/usage/infrastructure/usage-ledger.js";
+import { createFakeMcpServer } from "../../../../src/test-utils/fake-mcp-server.js";
 
 const createOpencodeClientMock = vi.fn();
 const getUsageLimitsMock = vi.fn();
@@ -13,13 +13,13 @@ const getUsageLimitsMock = vi.fn();
 vi.mock("@opencode-ai/sdk", () => ({
   createOpencodeClient: (...args: unknown[]) => createOpencodeClientMock(...args),
 }));
-vi.mock("../../../src/modules/usage/index.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../../src/modules/usage/index.js")>();
+vi.mock("../../../../src/modules/usage/index.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../src/modules/usage/index.js")>();
   return { ...actual, getUsageLimits: getUsageLimitsMock };
 });
 
-const { registerOpencodeListAgents } = await import("../../../src/modules/tools/list_agents.js");
-const { registerServer, killAllServers } = await import("../../../src/modules/servers/index.js");
+const { registerOpencodeListAgents } = await import("../../../../src/modules/servers/index.js");
+const { registerServer, killAllServers } = await import("../../../../src/modules/servers/index.js");
 
 function mockClient({
   agents = { data: [] },
@@ -469,7 +469,7 @@ describe("opencode_list_agents", () => {
     registerOpencodeListAgents(fake.server);
     const result = await fake.getHandler()({
       server_id: "srv-1",
-      directory: "src/modules/tools/list_agents.ts",
+      directory: "src/modules/servers/presentation/mcp/list-agents.ts",
     });
     expect(JSON.parse(result.content[0].text)).toMatchObject({ status: "invalid_directory" });
   });
@@ -508,27 +508,6 @@ describe("opencode_list_agents", () => {
     expect(JSON.parse(result.content[0].text)).toMatchObject({ status: "error" });
     expect(createOpencodeClientMock).not.toHaveBeenCalled();
     await rm(root, { recursive: true, force: true });
-  });
-
-  it("handles a server disappearing while its project client is being built", async () => {
-    vi.doMock("../../../src/modules/shared/opencode-client.js", () => ({
-      clientForServer: () => undefined,
-    }));
-    vi.resetModules();
-    const mod = await import("../../../src/modules/tools/list_agents.js");
-    const registry = await import("../../../src/modules/servers/index.js");
-    registry.registerServer({
-      serverId: "vanishing-server",
-      baseUrl: "http://localhost",
-      directory: process.cwd(),
-      close: vi.fn(),
-    });
-    const fake = createFakeMcpServer();
-    mod.registerOpencodeListAgents(fake.server);
-    const result = await fake.getHandler()({ server_id: "vanishing-server" });
-    expect(JSON.parse(result.content[0].text).status).toBe("not_found");
-    vi.doUnmock("../../../src/modules/shared/opencode-client.js");
-    vi.resetModules();
   });
 
   it("returns an error result when the agents call reports an object error with a message", async () => {

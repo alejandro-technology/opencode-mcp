@@ -20,6 +20,7 @@ import type {
 import { quotaByModelId } from "./domain/quota.js";
 import { goCredentials } from "./infrastructure/go-credentials.js";
 import { goQuotaEndpoints } from "./infrastructure/go-endpoints.js";
+import { getRollingUsageSummary, type RollingUsageSummary } from "./infrastructure/usage-ledger.js";
 import { getCacheTtlMs, usageSnapshotStore } from "./infrastructure/usage-snapshot-store.js";
 import { formatTierGuide, formatUsageLimits } from "./presentation/usage-limits-format.js";
 
@@ -38,5 +39,13 @@ export function getUsageLimits(): Promise<UsageLimits | null> {
   return obtainUsageLimits(ports);
 }
 
-export type { AllowanceMeters, AllowanceWindow, GoPlanId, ModelQuota, QuotaTier, UsageLimits };
-export { formatTierGuide, formatUsageLimits, quotaByModelId };
+export type {
+  AllowanceMeters,
+  AllowanceWindow,
+  GoPlanId,
+  ModelQuota,
+  QuotaTier,
+  RollingUsageSummary,
+  UsageLimits,
+};
+export { formatTierGuide, formatUsageLimits, getRollingUsageSummary, quotaByModelId };

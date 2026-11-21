@@ -2,15 +2,19 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getServer, killAllServers, registerServer } from "../../../src/modules/servers/index.js";
-import { registerTask, removeTask } from "../../../src/modules/shared/task-registry.js";
-import { registerOpencodeStopServer } from "../../../src/modules/tools/stop_server.js";
+import {
+  getServer,
+  killAllServers,
+  registerServer,
+} from "../../../../src/modules/servers/index.js";
+import { registerTask, removeTask } from "../../../../src/modules/shared/task-registry.js";
+import { registerOpencodeStopServer } from "../../../../src/modules/tools/stop_server.js";
 import {
   releaseWorkspace,
   reserveWorkspace,
   runCheck,
-} from "../../../src/modules/verification/index.js";
-import { createFakeMcpServer } from "../../../src/test-utils/fake-mcp-server.js";
+} from "../../../../src/modules/verification/index.js";
+import { createFakeMcpServer } from "../../../../src/test-utils/fake-mcp-server.js";
 
 describe("opencode_stop_server", () => {
   beforeEach(() => {
@@ -59,11 +63,11 @@ describe("opencode_stop_server", () => {
   it("does not close or unregister a server when a check process has not drained", async () => {
     const stopObservers = vi.fn().mockResolvedValue(false);
     vi.resetModules();
-    vi.doMock("../../../src/modules/shared/run-observer.js", () => ({
+    vi.doMock("../../../../src/modules/shared/run-observer.js", () => ({
       stopServerObservers: stopObservers,
     }));
-    const registry = await import("../../../src/modules/servers/index.js");
-    const tool = await import("../../../src/modules/tools/stop_server.js");
+    const registry = await import("../../../../src/modules/servers/index.js");
+    const tool = await import("../../../../src/modules/tools/stop_server.js");
     const close = vi.fn();
     registry.registerServer({ serverId: "stuck-check", baseUrl: "http://localhost", close });
     const fake = createFakeMcpServer();
@@ -76,7 +80,7 @@ describe("opencode_stop_server", () => {
     expect(registry.getServer("stuck-check")).toBeDefined();
     expect(stopObservers).toHaveBeenCalledWith("stuck-check");
     registry.killAllServers();
-    vi.doUnmock("../../../src/modules/shared/run-observer.js");
+    vi.doUnmock("../../../../src/modules/shared/run-observer.js");
     vi.resetModules();
   });
 

@@ -1,20 +1,23 @@
-import { and, eq, isNull } from "drizzle-orm";
-import { getDb, getInstanceId, withImmediateTx } from "../../shared/db/index.js";
-import { servers as serversTable } from "../../shared/db/schema.js";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import {
+  getDb,
+  getInstanceId,
+  resolveAdapterVersion,
+  withImmediateTx,
+} from "../../shared/db/index.js";
+import { servers as serversTable, taskRuns, tasks as tasksTable } from "../../shared/db/schema.js";
+import type {
+  RunRecordLite,
+  ServerInstance,
+  ServerRecord,
+  TaskRecordLite,
+} from "../domain/server.js";
 
-export interface OpencodeServerInstance {
-  serverId: string;
-  baseUrl: string;
-  close: () => void;
-  /** Canonical directory inherited by the OpenCode server process. */
-  directory?: string;
-  permissionPolicy?: "read-only" | "allow" | "deny";
-  permissionScopesEnabled?: boolean;
-}
+export type OpencodeServerInstance = ServerInstance;
 
-const servers = new Map<string, OpencodeServerInstance>();
+const servers = new Map<string, ServerInstance>();
 
-export function registerServer(instance: OpencodeServerInstance) {
+export function registerServer(instance: ServerInstance) {
   servers.set(instance.serverId, instance);
   try {
     withImmediateTx(() => {
@@ -46,7 +49,7 @@ export function registerServer(instance: OpencodeServerInstance) {
   }
 }
 
-export function getServer(serverId: string): OpencodeServerInstance | undefined {
+export function getServer(serverId: string): ServerInstance | undefined {
   return servers.get(serverId);
 }
 
@@ -84,4 +87,30 @@ export function killAllServers() {
       // Persisting server metadata must never break shutdown.
     }
   }
+}
+
+/** Durable server rows, oldest first (drives the listing use case). */
+export function listServerRecords(): ServerRecord[] {
+  return getDb().select().from(serversTable).orderBy(asc(serversTable.startedAt)).all();
+}
+
+/** Durable task rows (the listing use case aggregates them per server). */
+export function listTaskRecords(): TaskRecordLite[] {
+  return getDb().select().from(tasksTable).all();
+}
+
+/** Run rows for the given ids; an empty id list skips the query. */
+export function listRunRecords(runIds: string[]): RunRecordLite[] {
+  if (runIds.length === 0) return [];
+  return getDb().select().from(taskRuns).where(inArray(taskRuns.runId, runIds)).all();
+}
+
+/** Owner instance id of this MCP process. */
+export function currentInstanceId(): string {
+  return getInstanceId();
+}
+
+/** Adapter version (package version plus build id) reported by listings. */
+export function currentAdapterVersion(): string {
+  return resolveAdapterVersion();
 }
