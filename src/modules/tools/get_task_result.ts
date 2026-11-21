@@ -12,7 +12,7 @@ import {
   hasWork,
   sessionParts,
 } from "../shared/opencode-client.js";
-import { type CachedTaskResult, getTask, type TaskRunRecord } from "../shared/task-registry.js";
+import { type CachedTaskResult, getTask, type TaskRunRecord } from "../tasks/index.js";
 import { buildExecutionUsage } from "../usage/domain/execution-usage.js";
 
 function joinText(parts: Part[]): string {

@@ -9,7 +9,7 @@ import {
   type TaskStatus,
   type TaskStatusResult,
 } from "../shared/opencode-client.js";
-import { getTask } from "../shared/task-registry.js";
+import { getTask } from "../tasks/index.js";
 import type { ExecutionUsageSnapshot } from "../usage/domain/usage.js";
 
 const DEFAULT_TIMEOUT_MS = 120_000;

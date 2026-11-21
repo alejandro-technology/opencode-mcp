@@ -1,4 +1,11 @@
 import { and, eq, isNull, or } from "drizzle-orm";
+import {
+  allTasks,
+  getTask,
+  type TaskRecord,
+  type TaskRunRecord,
+  tasksForServer,
+} from "../tasks/index.js";
 import { buildExecutionUsage } from "../usage/domain/execution-usage.js";
 import type { ExecutionUsageSnapshot } from "../usage/domain/usage.js";
 import { upsertUsageLedger } from "../usage/infrastructure/usage-ledger.js";
@@ -22,13 +29,6 @@ import {
   hasWork,
   sessionParts,
 } from "./opencode-client.js";
-import {
-  allTasks,
-  getTask,
-  type TaskRecord,
-  type TaskRunRecord,
-  tasksForServer,
-} from "./task-registry.js";
 
 function unavailableUsage(diagnostic: string): ExecutionUsageSnapshot {
   return {

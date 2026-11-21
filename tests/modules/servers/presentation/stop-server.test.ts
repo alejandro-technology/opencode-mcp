@@ -7,7 +7,7 @@ import {
   killAllServers,
   registerServer,
 } from "../../../../src/modules/servers/index.js";
-import { registerTask, removeTask } from "../../../../src/modules/shared/task-registry.js";
+import { registerTask, removeTask } from "../../../../src/modules/tasks/index.js";
 import { registerOpencodeStopServer } from "../../../../src/modules/tools/stop_server.js";
 import {
   releaseWorkspace,

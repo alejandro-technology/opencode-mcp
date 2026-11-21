@@ -12,7 +12,7 @@ import {
   registerTask,
   removeTask,
   resetTaskRegistryForTests,
-} from "../../../src/modules/shared/task-registry.js";
+} from "../../../src/modules/tasks/index.js";
 import { buildExecutionUsage } from "../../../src/modules/usage/domain/execution-usage.js";
 import { createFakeMcpServer } from "../../../src/test-utils/fake-mcp-server.js";
 

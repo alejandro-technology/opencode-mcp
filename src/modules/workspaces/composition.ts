@@ -2,10 +2,12 @@
  * Composition root of the workspaces module.
  *
  * The only place where application use cases are wired to concrete
- * infrastructure. It binds the legacy `shared/task-registry` functions as the
- * cleanup task port — that dependency stays out of the application layer, and
- * importing it from here creates no cycle because the task registry never
- * imports this module.
+ * infrastructure. It binds the task-registry functions as the
+ * cleanup task port — that dependency stays out of the application layer. The
+ * import resolves through the transitory `shared/task-registry` re-export
+ * shim (the registry itself lives in `modules/tasks/infrastructure` since
+ * Fase 6A): importing the tasks facade from here would create a
+ * tasks<->workspaces module cycle, which the Fase 0 guardrail forbids.
  */
 import {
   getServer,

@@ -13,7 +13,7 @@ import { createMessageId } from "../shared/message-id.js";
 import { clientForServer, sdkResponseError } from "../shared/opencode-client.js";
 import { sendPromptAndClassify } from "../shared/prompt-dispatch.js";
 import { observeRun } from "../shared/run-observer.js";
-import { registerTask, removeTask, type TaskRunRecord } from "../shared/task-registry.js";
+import { registerTask, removeTask, type TaskRunRecord } from "../tasks/index.js";
 import {
   captureWorkspace,
   type ExpectedChange,

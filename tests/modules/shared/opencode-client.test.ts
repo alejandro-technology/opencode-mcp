@@ -23,7 +23,7 @@ import {
   PENDING_STALL_MS,
   sessionParts,
 } from "../../../src/modules/shared/opencode-client.js";
-import { registerTask, removeTask } from "../../../src/modules/shared/task-registry.js";
+import { registerTask, removeTask } from "../../../src/modules/tasks/index.js";
 
 describe("clientForServer", () => {
   beforeEach(() => {

@@ -2,7 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { jsonError, jsonResult, unknownTaskHint } from "../shared/mcp-result.js";
 import { clientForTask, deriveTaskStatus } from "../shared/opencode-client.js";
-import { getTask, type TaskRunRecord } from "../shared/task-registry.js";
+import { getTask, type TaskRunRecord } from "../tasks/index.js";
 
 function reportFields(run: TaskRunRecord) {
   return {

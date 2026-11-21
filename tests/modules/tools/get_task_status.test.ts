@@ -7,7 +7,7 @@ import {
   registerTask,
   removeTask,
   resetTaskRegistryForTests,
-} from "../../../src/modules/shared/task-registry.js";
+} from "../../../src/modules/tasks/index.js";
 import { createFakeMcpServer } from "../../../src/test-utils/fake-mcp-server.js";
 
 const clientForTaskMock = vi.fn();

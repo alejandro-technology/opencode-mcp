@@ -8,7 +8,7 @@ import {
   releaseTaskDispatch,
   removeTask,
   reserveTaskDispatch,
-} from "../../../src/modules/shared/task-registry.js";
+} from "../../../src/modules/tasks/index.js";
 import { releaseWorkspace, reserveWorkspace } from "../../../src/modules/verification/index.js";
 import { createFakeMcpServer } from "../../../src/test-utils/fake-mcp-server.js";
 
@@ -284,7 +284,7 @@ describe("opencode_continue_task", () => {
       captureWorkspace: vi.fn().mockRejectedValue("raw continuation inventory error"),
     }));
     vi.resetModules();
-    const taskRegistry = await import("../../../src/modules/shared/task-registry.js");
+    const taskRegistry = await import("../../../src/modules/tasks/index.js");
     taskRegistry.registerTask({
       taskId: "task-1",
       serverId: "srv-1",
@@ -327,7 +327,7 @@ describe("opencode_continue_task", () => {
       });
     vi.doMock("node:crypto", () => ({ randomUUID }));
     vi.resetModules();
-    const taskRegistry = await import("../../../src/modules/shared/task-registry.js");
+    const taskRegistry = await import("../../../src/modules/tasks/index.js");
     taskRegistry.registerTask({
       taskId: "task-1",
       serverId: "srv-1",
@@ -516,7 +516,7 @@ describe("opencode_continue_task", () => {
       client: { session: { promptAsync } },
       sessionId: "session-1",
     });
-    const tasks = await import("../../../src/modules/shared/task-registry.js");
+    const tasks = await import("../../../src/modules/tasks/index.js");
     tasks.registerTask({
       taskId: "task-1",
       serverId: "srv",

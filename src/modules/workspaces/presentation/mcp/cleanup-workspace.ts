@@ -10,8 +10,8 @@ export type CleanupWorkspaceFn = (input: CleanupWorkspaceInput) => Promise<Clean
 
 /**
  * Register the cleanup tool. The cleanup use case is injected because its
- * task-dispatch reservation still lives in legacy `shared/task-registry.ts`
- * and is wired by the composition root, so this file imports no legacy
+ * task-dispatch reservation still lives in the tasks registry (bound through
+ * the composition root), so this file imports no legacy
  * runtime module (only the shared result mapper, a transitional exception).
  */
 export function registerOpencodeCleanupWorkspace(server: McpServer, cleanup: CleanupWorkspaceFn) {

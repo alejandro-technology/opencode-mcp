@@ -5,9 +5,9 @@ import {
   type Part,
 } from "@opencode-ai/sdk";
 import { fetchWithDeadline, getServer, sdkResponseError } from "../servers/index.js";
+import { getTask } from "../tasks/index.js";
 import { buildExecutionUsage } from "../usage/domain/execution-usage.js";
 import type { ExecutionUsageSnapshot } from "../usage/domain/usage.js";
-import { getTask } from "./task-registry.js";
 
 export { sdkResponseError } from "../servers/index.js";
 

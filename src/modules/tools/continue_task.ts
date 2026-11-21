@@ -13,7 +13,7 @@ import {
   reserveTaskDispatch,
   rollbackTaskRun,
   type TaskRunRecord,
-} from "../shared/task-registry.js";
+} from "../tasks/index.js";
 import {
   captureWorkspace,
   type ExpectedChange,

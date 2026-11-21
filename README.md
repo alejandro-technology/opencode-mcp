@@ -206,7 +206,7 @@ src/
     ├── tools/                 # One file per MCP tool, registered in index.ts
     └── shared/                # Cross-tool infrastructure (selected modules below)
         ├── server-registry.ts   # Tracks running OpenCode servers
-        ├── task-registry.ts     # Task/session identity and per-run history
+        ├── task-registry.ts     # Transitory re-export of the tasks registry facade
         ├── opencode-client.ts   # SDK clients, status derivation, and progress
         ├── run-observer.ts      # Background run finalization and result caching
         ├── execution-report.ts  # Workspace evidence and executable checks

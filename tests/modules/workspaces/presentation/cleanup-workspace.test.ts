@@ -9,7 +9,7 @@ import {
   releaseTaskDispatch,
   removeTask,
   reserveTaskDispatch,
-} from "../../../../src/modules/shared/task-registry.js";
+} from "../../../../src/modules/tasks/index.js";
 import {
   acquireManagedWorkspaceDispatch,
   associateManagedWorkspaceTask,
@@ -167,14 +167,14 @@ describe("opencode_cleanup_workspace", () => {
       status: "removed",
       workspace: { state: "removed", managed: true },
     });
-    const task = (await import("../../../../src/modules/shared/task-registry.js")).getTask(taskId);
+    const task = (await import("../../../../src/modules/tasks/index.js")).getTask(taskId);
     expect(task?.workspace?.state).toBe("removed");
     expect(payload(await handler({ workspace_id: workspaceId })).status).toBe("removed");
   });
 
   it("does not remove a workspace when its task ownership metadata no longer agrees", async () => {
     const { handler, workspaceId, taskId } = await setup();
-    const registry = await import("../../../../src/modules/shared/task-registry.js");
+    const registry = await import("../../../../src/modules/tasks/index.js");
     const task = registry.getTask(taskId);
     if (!task) throw new Error("cleanup fixture task was not registered");
     task.workspaceId = "other-id";
@@ -195,7 +195,7 @@ describe("opencode_cleanup_workspace", () => {
     ).toBe("workspace_ownership_mismatch");
 
     const pendingCheck = await setup();
-    const task = (await import("../../../../src/modules/shared/task-registry.js")).getTask(
+    const task = (await import("../../../../src/modules/tasks/index.js")).getTask(
       pendingCheck.taskId,
     );
     const run = task?.runs?.[0];
@@ -222,9 +222,9 @@ describe("opencode_cleanup_workspace", () => {
     ).toBe("removed");
 
     const emptyHistory = await setup();
-    const taskWithoutRuns = (
-      await import("../../../../src/modules/shared/task-registry.js")
-    ).getTask(emptyHistory.taskId);
+    const taskWithoutRuns = (await import("../../../../src/modules/tasks/index.js")).getTask(
+      emptyHistory.taskId,
+    );
     if (!taskWithoutRuns) throw new Error("cleanup fixture task was not registered");
     taskWithoutRuns.runs = undefined;
     expect(
@@ -320,7 +320,7 @@ describe("opencode_cleanup_workspace", () => {
 
   it("propagates the removed workspace onto surviving task records only", async () => {
     const { registerTask, getTask, removeTask } = await import(
-      "../../../../src/modules/shared/task-registry.js"
+      "../../../../src/modules/tasks/index.js"
     );
     const { cleanupTaskRegistry } = await import(
       "../../../../src/modules/workspaces/composition.js"

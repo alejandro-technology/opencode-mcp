@@ -55,7 +55,7 @@ vi.mock("../../../src/modules/shared/opencode-client.js", () => ({
 }));
 
 const { acceptTaskRun, getTask, registerTask, removeTask } = await import(
-  "../../../src/modules/shared/task-registry.js"
+  "../../../src/modules/tasks/index.js"
 );
 const actualExecutionReport = await vi.importActual<
   typeof import("../../../src/modules/verification/index.js")

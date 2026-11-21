@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { getRawDb, resetDbForTests } from "../../../src/modules/shared/db/index.js";
+import { getRawDb, resetDbForTests } from "../../../../src/modules/shared/db/index.js";
 import {
   acceptTaskRun,
   allTasks,
@@ -17,8 +17,8 @@ import {
   snapshotTaskDispatch,
   type TaskRecord,
   tasksForServer,
-} from "../../../src/modules/shared/task-registry.js";
-import { releaseWorkspace, reserveWorkspace } from "../../../src/modules/verification/index.js";
+} from "../../../../src/modules/tasks/index.js";
+import { releaseWorkspace, reserveWorkspace } from "../../../../src/modules/verification/index.js";
 
 function makeTask(overrides: Partial<TaskRecord> = {}): TaskRecord {
   return {

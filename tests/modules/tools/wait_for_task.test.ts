@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { registerTask, removeTask } from "../../../src/modules/shared/task-registry.js";
+import { registerTask, removeTask } from "../../../src/modules/tasks/index.js";
 import { createFakeMcpServer } from "../../../src/test-utils/fake-mcp-server.js";
 
 const clientForTaskMock = vi.fn();

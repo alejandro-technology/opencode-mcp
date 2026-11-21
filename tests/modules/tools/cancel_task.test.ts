@@ -12,9 +12,7 @@ vi.mock("../../../src/modules/shared/opencode-client.js", () => ({
 }));
 
 const { registerOpencodeCancelTask } = await import("../../../src/modules/tools/cancel_task.js");
-const { getTask, registerTask, removeTask } = await import(
-  "../../../src/modules/shared/task-registry.js"
-);
+const { getTask, registerTask, removeTask } = await import("../../../src/modules/tasks/index.js");
 const { releaseWorkspace, reserveWorkspace } = await import(
   "../../../src/modules/verification/index.js"
 );
@@ -229,7 +227,7 @@ describe("opencode_cancel_task", () => {
   });
 
   it("rejects cancellation while another dispatch owns the task reservation", async () => {
-    const tasks = await import("../../../src/modules/shared/task-registry.js");
+    const tasks = await import("../../../src/modules/tasks/index.js");
     tasks.registerTask({ taskId: "task-1", serverId: "srv", sessionId: "session-1" });
     tasks.reserveTaskDispatch("task-1");
     clientForTaskMock.mockReturnValue({

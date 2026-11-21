@@ -8,7 +8,7 @@ import {
   markTaskCancelled,
   releaseTaskDispatch,
   reserveTaskDispatch,
-} from "../shared/task-registry.js";
+} from "../tasks/index.js";
 
 export function registerOpencodeCancelTask(server: McpServer) {
   server.registerTool(
