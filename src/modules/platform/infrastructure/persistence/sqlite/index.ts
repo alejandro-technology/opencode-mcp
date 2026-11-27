@@ -7,7 +7,7 @@ import Database from "better-sqlite3";
 import { type BetterSQLite3Database, drizzle } from "drizzle-orm/better-sqlite3";
 import * as schema from "./schema.js";
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const DEFAULT_BUSY_TIMEOUT_MS = 5_000;
 const PID_REUSE_STALE_MS = 7 * 24 * 60 * 60 * 1000;
 export const INSTANCE_HEARTBEAT_INTERVAL_MS = 5_000;
@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS servers (
   started_at INTEGER NOT NULL,
   stopped_at INTEGER
 );
+CREATE INDEX IF NOT EXISTS idx_servers_started_at ON servers (started_at);
 CREATE TABLE IF NOT EXISTS workspaces (
   workspace_id TEXT PRIMARY KEY NOT NULL,
   server_id TEXT NOT NULL,
@@ -57,6 +58,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   started_at INTEGER NOT NULL,
   cancelled_at INTEGER
 );
+CREATE INDEX IF NOT EXISTS idx_tasks_server_id ON tasks (server_id);
 CREATE TABLE IF NOT EXISTS task_runs (
   run_id TEXT PRIMARY KEY NOT NULL,
   task_id TEXT NOT NULL REFERENCES tasks(task_id) ON DELETE CASCADE,
@@ -83,6 +85,8 @@ CREATE TABLE IF NOT EXISTS task_runs (
   observer_instance_id TEXT,
   observer_generation INTEGER NOT NULL DEFAULT 0
 );
+CREATE INDEX IF NOT EXISTS idx_task_runs_task_id ON task_runs (task_id);
+CREATE INDEX IF NOT EXISTS idx_task_runs_finalized_at ON task_runs (finalized_at);
 CREATE TABLE IF NOT EXISTS workspace_baselines (
   run_id TEXT NOT NULL REFERENCES task_runs(run_id) ON DELETE CASCADE,
   relative_path TEXT NOT NULL,
@@ -255,17 +259,16 @@ function migrate(sqlite: RawDatabase): void {
   if (current >= SCHEMA_VERSION) return;
 
   // v2 reshaped quota_snapshots (docs scrape -> live Go status); the table only
-  // holds a refetchable cache, so migrating always drops it and the fresh DDL
-  // recreates the current shape (a no-op on brand-new databases).
-  sqlite.exec(
-    [
-      "BEGIN IMMEDIATE;",
-      "DROP TABLE IF EXISTS quota_snapshots;",
-      DDL,
-      `PRAGMA user_version = ${SCHEMA_VERSION};`,
-      "COMMIT;",
-    ].join("\n"),
-  );
+  // holds a refetchable cache, so migrating across that boundary drops it and the
+  // fresh DDL recreates the current shape. v3 only adds indexes, so databases
+  // already at v2 keep every row: the DDL is idempotent (IF NOT EXISTS) and the
+  // drop is gated behind the pre-v2 check.
+  const statements = ["BEGIN IMMEDIATE;"];
+  if (current < 2) {
+    statements.push("DROP TABLE IF EXISTS quota_snapshots;");
+  }
+  statements.push(DDL, `PRAGMA user_version = ${SCHEMA_VERSION};`, "COMMIT;");
+  sqlite.exec(statements.join("\n"));
 }
 
 function open(): DbState {

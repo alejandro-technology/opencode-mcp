@@ -19,17 +19,21 @@ export const mcpInstances = sqliteTable("mcp_instances", {
   version: text("version").notNull(),
 });
 
-export const servers = sqliteTable("servers", {
-  serverId: text("server_id").primaryKey(),
-  ownerInstanceId: text("owner_instance_id").notNull(),
-  baseUrl: text("base_url").notNull(),
-  directory: text("directory").notNull(),
-  permissionPolicy: text("permission_policy", {
-    enum: ["read-only", "allow", "deny"],
-  }).notNull(),
-  startedAt: integer("started_at").notNull(),
-  stoppedAt: integer("stopped_at"),
-});
+export const servers = sqliteTable(
+  "servers",
+  {
+    serverId: text("server_id").primaryKey(),
+    ownerInstanceId: text("owner_instance_id").notNull(),
+    baseUrl: text("base_url").notNull(),
+    directory: text("directory").notNull(),
+    permissionPolicy: text("permission_policy", {
+      enum: ["read-only", "allow", "deny"],
+    }).notNull(),
+    startedAt: integer("started_at").notNull(),
+    stoppedAt: integer("stopped_at"),
+  },
+  (table) => [index("idx_servers_started_at").on(table.startedAt)],
+);
 
 export const workspaces = sqliteTable("workspaces", {
   workspaceId: text("workspace_id").primaryKey(),
@@ -46,51 +50,62 @@ export const workspaces = sqliteTable("workspaces", {
   removedAt: integer("removed_at"),
 });
 
-export const tasks = sqliteTable("tasks", {
-  taskId: text("task_id").primaryKey(),
-  serverId: text("server_id").notNull(),
-  sessionId: text("session_id").notNull(),
-  directory: text("directory"),
-  workspaceId: text("workspace_id"),
-  workspaceMetadata: text("workspace_metadata", { mode: "json" }).$type<WorkspaceMetadata>(),
-  currentRunId: text("current_run_id"),
-  createdAt: integer("created_at").notNull(),
-  startedAt: integer("started_at").notNull(),
-  cancelledAt: integer("cancelled_at"),
-});
+export const tasks = sqliteTable(
+  "tasks",
+  {
+    taskId: text("task_id").primaryKey(),
+    serverId: text("server_id").notNull(),
+    sessionId: text("session_id").notNull(),
+    directory: text("directory"),
+    workspaceId: text("workspace_id"),
+    workspaceMetadata: text("workspace_metadata", { mode: "json" }).$type<WorkspaceMetadata>(),
+    currentRunId: text("current_run_id"),
+    createdAt: integer("created_at").notNull(),
+    startedAt: integer("started_at").notNull(),
+    cancelledAt: integer("cancelled_at"),
+  },
+  (table) => [index("idx_tasks_server_id").on(table.serverId)],
+);
 
-export const taskRuns = sqliteTable("task_runs", {
-  runId: text("run_id").primaryKey(),
-  taskId: text("task_id")
-    .notNull()
-    .references(() => tasks.taskId, { onDelete: "cascade" }),
-  messageId: text("message_id").notNull().unique(),
-  agentName: text("agent_name"),
-  requestedProviderId: text("requested_provider_id"),
-  requestedModelId: text("requested_model_id"),
-  startedAt: integer("started_at").notNull(),
-  cancelledAt: integer("cancelled_at"),
-  finalizedAt: integer("finalized_at"),
-  dispatchState: text("dispatch_state", {
-    enum: ["dispatching", "accepted", "uncertain", "rejected"],
-  }).notNull(),
-  dispatchError: text("dispatch_error"),
-  executionState: text("execution_state"),
-  reportReady: integer("report_ready", { mode: "boolean" }).notNull().default(false),
-  finalizationStarted: integer("finalization_started", { mode: "boolean" })
-    .notNull()
-    .default(false),
-  finalizationError: text("finalization_error"),
-  baselineRoot: text("baseline_root"),
-  baselineError: text("baseline_error"),
-  expectedChanges: text("expected_changes", { mode: "json" }).$type<ExpectedChange[]>(),
-  checks: text("checks", { mode: "json" }).$type<VerificationCheck[]>(),
-  report: text("report", { mode: "json" }).$type<ExecutionReport>(),
-  usage: text("usage", { mode: "json" }).$type<ExecutionUsageSnapshot>(),
-  result: text("result", { mode: "json" }).$type<CachedTaskResult>(),
-  observerInstanceId: text("observer_instance_id"),
-  observerGeneration: integer("observer_generation").notNull().default(0),
-});
+export const taskRuns = sqliteTable(
+  "task_runs",
+  {
+    runId: text("run_id").primaryKey(),
+    taskId: text("task_id")
+      .notNull()
+      .references(() => tasks.taskId, { onDelete: "cascade" }),
+    messageId: text("message_id").notNull().unique(),
+    agentName: text("agent_name"),
+    requestedProviderId: text("requested_provider_id"),
+    requestedModelId: text("requested_model_id"),
+    startedAt: integer("started_at").notNull(),
+    cancelledAt: integer("cancelled_at"),
+    finalizedAt: integer("finalized_at"),
+    dispatchState: text("dispatch_state", {
+      enum: ["dispatching", "accepted", "uncertain", "rejected"],
+    }).notNull(),
+    dispatchError: text("dispatch_error"),
+    executionState: text("execution_state"),
+    reportReady: integer("report_ready", { mode: "boolean" }).notNull().default(false),
+    finalizationStarted: integer("finalization_started", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    finalizationError: text("finalization_error"),
+    baselineRoot: text("baseline_root"),
+    baselineError: text("baseline_error"),
+    expectedChanges: text("expected_changes", { mode: "json" }).$type<ExpectedChange[]>(),
+    checks: text("checks", { mode: "json" }).$type<VerificationCheck[]>(),
+    report: text("report", { mode: "json" }).$type<ExecutionReport>(),
+    usage: text("usage", { mode: "json" }).$type<ExecutionUsageSnapshot>(),
+    result: text("result", { mode: "json" }).$type<CachedTaskResult>(),
+    observerInstanceId: text("observer_instance_id"),
+    observerGeneration: integer("observer_generation").notNull().default(0),
+  },
+  (table) => [
+    index("idx_task_runs_task_id").on(table.taskId),
+    index("idx_task_runs_finalized_at").on(table.finalizedAt),
+  ],
+);
 
 export const workspaceBaselines = sqliteTable(
   "workspace_baselines",

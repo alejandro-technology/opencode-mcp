@@ -45,6 +45,13 @@ const EXPECTED_TABLES = [
   "task_dispatch_leases",
 ];
 
+const EXPECTED_INDEXES = [
+  "idx_servers_started_at",
+  "idx_tasks_server_id",
+  "idx_task_runs_task_id",
+  "idx_task_runs_finalized_at",
+];
+
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const repoVersion = () =>
@@ -64,6 +71,16 @@ function tableNames(): string[] {
     getRawDb()
       .prepare(
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+      )
+      .all() as Array<{ name: string }>
+  ).map((row) => row.name);
+}
+
+function indexNames(): string[] {
+  return (
+    getRawDb()
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_autoindex_%' ORDER BY name",
       )
       .all() as Array<{ name: string }>
   ).map((row) => row.name);
@@ -181,6 +198,13 @@ describe("bootstrap", () => {
     const raw = getRawDb();
 
     expect(tableNames()).toEqual([...EXPECTED_TABLES].sort());
+    expect(indexNames()).toEqual(
+      expect.arrayContaining([
+        "usage_ledger_captured_at_idx",
+        "workspace_leases_workspace_root_idx",
+        ...EXPECTED_INDEXES,
+      ]),
+    );
     expect(raw.pragma("foreign_keys", { simple: true })).toBe(1);
     expect(raw.pragma("busy_timeout", { simple: true })).toBe(5_000);
 
@@ -235,13 +259,13 @@ describe("bootstrap", () => {
     expect(raw.prepare("SELECT COUNT(*) AS count FROM task_runs").get()).toEqual({ count: 0 });
   });
 
-  it("keeps user_version at 2 across re-initialization", () => {
+  it("keeps user_version at 3 across re-initialization", () => {
     getRawDb();
-    expect(getRawDb().pragma("user_version", { simple: true })).toBe(2);
+    expect(getRawDb().pragma("user_version", { simple: true })).toBe(3);
     closeDb();
 
     getRawDb();
-    expect(getRawDb().pragma("user_version", { simple: true })).toBe(2);
+    expect(getRawDb().pragma("user_version", { simple: true })).toBe(3);
     const count = getRawDb().prepare("SELECT COUNT(*) AS count FROM mcp_instances").get() as {
       count: number;
     };
@@ -264,7 +288,8 @@ describe("bootstrap", () => {
     legacy.close();
 
     const raw = getRawDb();
-    expect(raw.pragma("user_version", { simple: true })).toBe(2);
+    expect(raw.pragma("user_version", { simple: true })).toBe(3);
+    expect(indexNames()).toEqual(expect.arrayContaining(EXPECTED_INDEXES));
     const columns = (
       raw.prepare("PRAGMA table_info(quota_snapshots)").all() as Array<{ name: string }>
     ).map((column) => column.name);
@@ -281,6 +306,66 @@ describe("bootstrap", () => {
     expect(getRawDb().prepare("SELECT COUNT(*) AS count FROM quota_snapshots").get()).toEqual({
       count: 0,
     });
+  });
+});
+
+describe("index migration (v2 -> v3)", () => {
+  const LEGACY_V2_DDL = [
+    "CREATE TABLE servers (server_id TEXT PRIMARY KEY NOT NULL, owner_instance_id TEXT NOT NULL, base_url TEXT NOT NULL, directory TEXT NOT NULL, permission_policy TEXT NOT NULL, started_at INTEGER NOT NULL, stopped_at INTEGER);",
+    "CREATE TABLE tasks (task_id TEXT PRIMARY KEY NOT NULL, server_id TEXT NOT NULL, session_id TEXT NOT NULL, directory TEXT, workspace_id TEXT, workspace_metadata TEXT, current_run_id TEXT, created_at INTEGER NOT NULL, started_at INTEGER NOT NULL, cancelled_at INTEGER);",
+    "CREATE TABLE task_runs (run_id TEXT PRIMARY KEY NOT NULL, task_id TEXT NOT NULL REFERENCES tasks(task_id) ON DELETE CASCADE, message_id TEXT NOT NULL UNIQUE, agent_name TEXT, requested_provider_id TEXT, requested_model_id TEXT, started_at INTEGER NOT NULL, cancelled_at INTEGER, finalized_at INTEGER, dispatch_state TEXT NOT NULL, dispatch_error TEXT, execution_state TEXT, report_ready INTEGER NOT NULL DEFAULT 0, finalization_started INTEGER NOT NULL DEFAULT 0, finalization_error TEXT, baseline_root TEXT, baseline_error TEXT, expected_changes TEXT, checks TEXT, report TEXT, usage TEXT, result TEXT, observer_instance_id TEXT, observer_generation INTEGER NOT NULL DEFAULT 0);",
+    "CREATE TABLE quota_snapshots (id TEXT PRIMARY KEY NOT NULL, source TEXT NOT NULL, fetched_at TEXT NOT NULL, plan TEXT, allowance TEXT, allowance_reason TEXT, models TEXT NOT NULL);",
+    "INSERT INTO servers (server_id, owner_instance_id, base_url, directory, permission_policy, started_at) VALUES ('server-1', 'inst-1', 'http://localhost:4096', '/tmp/project', 'read-only', 42);",
+    "INSERT INTO tasks (task_id, server_id, session_id, created_at, started_at) VALUES ('task-1', 'server-1', 'session-1', 1, 1);",
+    "INSERT INTO task_runs (run_id, task_id, message_id, started_at, finalized_at, dispatch_state) VALUES ('run-1', 'task-1', 'msg_1', 1, 9, 'accepted');",
+    "INSERT INTO quota_snapshots (id, source, fetched_at, plan, allowance, allowance_reason, models) VALUES ('opencode-go', 'https://example.test', '2026-01-01T00:00:00.000Z', 'go-plus', '{}', NULL, '[]');",
+  ].join("\n");
+
+  function seedLegacyV2Database(): void {
+    resetDbForTests();
+    mkdirSync(dirname(dbPath), { recursive: true });
+    const legacy = new Database(dbPath);
+    legacy.exec(
+      ["BEGIN IMMEDIATE;", LEGACY_V2_DDL, "PRAGMA user_version = 2;", "COMMIT;"].join("\n"),
+    );
+    legacy.close();
+  }
+
+  it("upgrades a v2 database in place: creates the indexes and keeps every row", () => {
+    seedLegacyV2Database();
+
+    const raw = getRawDb();
+    expect(raw.pragma("user_version", { simple: true })).toBe(3);
+    expect(indexNames()).toEqual(expect.arrayContaining(EXPECTED_INDEXES));
+
+    expect(raw.prepare("SELECT base_url FROM servers WHERE server_id = ?").get("server-1")).toEqual(
+      {
+        base_url: "http://localhost:4096",
+      },
+    );
+    expect(raw.prepare("SELECT COUNT(*) AS count FROM tasks").get()).toEqual({ count: 1 });
+    expect(raw.prepare("SELECT COUNT(*) AS count FROM task_runs").get()).toEqual({ count: 1 });
+    expect(raw.prepare("SELECT plan FROM quota_snapshots WHERE id = ?").get("opencode-go")).toEqual(
+      { plan: "go-plus" },
+    );
+  });
+
+  it("is idempotent when the migration runs again over an indexed database", () => {
+    seedLegacyV2Database();
+    expect(getRawDb().pragma("user_version", { simple: true })).toBe(3);
+
+    getRawDb().pragma("user_version = 2");
+    resetDbForTests();
+
+    const raw = getRawDb();
+    expect(raw.pragma("user_version", { simple: true })).toBe(3);
+    for (const name of EXPECTED_INDEXES) {
+      const count = raw
+        .prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'index' AND name = ?")
+        .get(name) as { count: number };
+      expect(count.count).toBe(1);
+    }
+    expect(raw.prepare("SELECT COUNT(*) AS count FROM servers").get()).toEqual({ count: 1 });
   });
 });
 
