@@ -6,10 +6,18 @@ import {
   getDb,
   resetDbForTests,
 } from "../../../../src/modules/platform/infrastructure/persistence/sqlite/index.js";
-import { servers as serversTable } from "../../../../src/modules/platform/infrastructure/persistence/sqlite/schema.js";
+import {
+  servers as serversTable,
+  taskRuns,
+  tasks,
+} from "../../../../src/modules/platform/infrastructure/persistence/sqlite/schema.js";
 import {
   getServer,
   killAllServers,
+  listActiveServerRecords,
+  listActiveTaskAggregates,
+  listServerRecords,
+  listTaskAggregates,
   type OpencodeServerInstance,
   registerServer,
   removeServer,
@@ -172,5 +180,86 @@ describe("server-registry", () => {
     if (previous === undefined) delete process.env.OPENCODE_MCP_HISTORY_DB;
     else process.env.OPENCODE_MCP_HISTORY_DB = previous;
     rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("selects live rows plus the newest stopped rows and counts SQL aggregates", () => {
+    getDb()
+      .insert(serversTable)
+      .values([
+        {
+          serverId: "active-page",
+          ownerInstanceId: "owner",
+          baseUrl: "http://127.0.0.1:4200",
+          directory: "/tmp/work",
+          permissionPolicy: "read-only",
+          startedAt: 100,
+          stoppedAt: null,
+        },
+        {
+          serverId: "stopped-old",
+          ownerInstanceId: "owner",
+          baseUrl: "http://127.0.0.1:4201",
+          directory: "/tmp/work",
+          permissionPolicy: "read-only",
+          startedAt: 200,
+          stoppedAt: 1,
+        },
+        {
+          serverId: "stopped-new",
+          ownerInstanceId: "owner",
+          baseUrl: "http://127.0.0.1:4202",
+          directory: "/tmp/work",
+          permissionPolicy: "read-only",
+          startedAt: 300,
+          stoppedAt: 1,
+        },
+      ])
+      .run();
+
+    getDb()
+      .insert(tasks)
+      .values({
+        taskId: "aggregate-task",
+        serverId: "active-page",
+        sessionId: "aggregate-session",
+        currentRunId: "aggregate-run",
+        createdAt: 1,
+        startedAt: 1,
+        cancelledAt: null,
+      })
+      .run();
+    getDb()
+      .insert(taskRuns)
+      .values({
+        runId: "aggregate-run",
+        taskId: "aggregate-task",
+        messageId: "aggregate-message",
+        startedAt: 1,
+        finalizedAt: null,
+        cancelledAt: null,
+        dispatchState: "accepted",
+      })
+      .run();
+
+    const selected = listServerRecords({ limit: 2, since: 200, until: 301 });
+
+    expect(selected.rows.map((row) => row.serverId)).toEqual(["active-page", "stopped-new"]);
+    expect(selected).toMatchObject({
+      totalCount: 3,
+      activeCount: 1,
+      stoppedCandidateCount: 2,
+    });
+    expect(listTaskAggregates(["active-page"])).toEqual([
+      { serverId: "active-page", tasksTotal: 1, sessionsTotal: 1 },
+    ]);
+    expect(listActiveTaskAggregates(["active-page"])).toEqual([
+      { serverId: "active-page", tasksActive: 1 },
+    ]);
+    expect(listTaskAggregates([])).toEqual([]);
+    expect(listActiveTaskAggregates([])).toEqual([]);
+    expect(listActiveServerRecords()).toHaveLength(1);
+    expect(listServerRecords({ limit: 1 }).rows.map((row) => row.serverId)).toEqual([
+      "active-page",
+    ]);
   });
 });

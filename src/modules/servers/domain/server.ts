@@ -62,17 +62,21 @@ export interface ServerRecord {
   stoppedAt: number | null;
 }
 
-export interface TaskRecordLite {
-  serverId: string;
-  sessionId: string;
-  currentRunId: string | null;
-  cancelledAt: number | null;
+export interface ListServersInput {
+  limit?: number;
+  since?: string;
+  until?: string;
 }
 
-export interface RunRecordLite {
-  runId: string;
-  finalizedAt: number | null;
-  cancelledAt: number | null;
+export interface ServerTaskAggregate {
+  serverId: string;
+  tasksTotal: number;
+  sessionsTotal: number;
+}
+
+export interface ServerActiveTaskAggregate {
+  serverId: string;
+  tasksActive: number;
 }
 
 export interface ListedServer {
@@ -98,5 +102,9 @@ export interface ListServersPayload {
   servers: ListedServer[];
   active_count: number;
   total_count: number;
+  returned_count: number;
+  truncated: boolean;
   adapter_version: string;
 }
+
+export type ListServersOutcome = ListServersPayload | { status: "error"; message: string };

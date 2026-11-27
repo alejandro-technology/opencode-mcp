@@ -5,16 +5,22 @@
  */
 import type {
   ListedServer,
-  ListServersPayload,
-  RunRecordLite,
+  ListServersInput,
+  ListServersOutcome,
+  ServerActiveTaskAggregate,
   ServerRecord,
-  TaskRecordLite,
+  ServerTaskAggregate,
 } from "../domain/server.js";
 
 export interface ServerRepositoryPort {
-  listServers: () => ServerRecord[];
-  listTasks: () => TaskRecordLite[];
-  listRuns: (runIds: string[]) => RunRecordLite[];
+  listServers: (input: { limit: number; since?: number; until?: number }) => {
+    rows: ServerRecord[];
+    totalCount: number;
+    activeCount: number;
+    stoppedCandidateCount: number;
+  };
+  listTaskAggregates: (serverIds: string[]) => ServerTaskAggregate[];
+  listActiveTaskAggregates: (serverIds: string[]) => ServerActiveTaskAggregate[];
   instanceId: () => string;
   adapterVersion: () => string;
 }
@@ -34,44 +40,36 @@ interface ServerAggregate {
   tasks_active: number;
 }
 
-export async function listServers(ports: ListServersPorts): Promise<ListServersPayload> {
-  const rows = ports.repository.listServers();
+export async function listServers(
+  ports: ListServersPorts,
+  input: ListServersInput = {},
+): Promise<ListServersOutcome> {
+  const limit = input.limit ?? 20;
+  const since = parseDate(input.since, "since");
+  if (since.status === "error") return since;
+  const until = parseDate(input.until, "until");
+  if (until.status === "error") return until;
+
+  const selected = ports.repository.listServers({ limit, since: since.value, until: until.value });
+  const rows = selected.rows;
   const instanceId = ports.repository.instanceId();
-
-  const allTaskRows = ports.repository.listTasks();
-  const runIds = [
-    ...new Set(
-      allTaskRows.map((row) => row.currentRunId).filter((value): value is string => value !== null),
-    ),
-  ];
-  const runRows = ports.repository.listRuns(runIds);
-  const runById = new Map(runRows.map((row) => [row.runId, row]));
-
-  const tasksByServer = new Map<string, TaskRecordLite[]>();
-  for (const taskRow of allTaskRows) {
-    const bucket = tasksByServer.get(taskRow.serverId);
-    if (bucket) bucket.push(taskRow);
-    else tasksByServer.set(taskRow.serverId, [taskRow]);
-  }
-
+  const serverIds = rows.map((row) => row.serverId);
   const aggregates = new Map<string, ServerAggregate>();
-  for (const [serverId, taskRows] of tasksByServer) {
-    const sessions = new Set(taskRows.map((row) => row.sessionId));
-    let active = 0;
-    for (const taskRow of taskRows) {
-      if (taskRow.cancelledAt !== null) continue;
-      if (taskRow.currentRunId === null) continue;
-      const run = runById.get(taskRow.currentRunId);
-      if (!run) continue;
-      if (run.finalizedAt !== null) continue;
-      if (run.cancelledAt !== null) continue;
-      active += 1;
-    }
-    aggregates.set(serverId, {
-      tasks_total: taskRows.length,
-      sessions_total: sessions.size,
-      tasks_active: active,
+  for (const aggregate of ports.repository.listTaskAggregates(serverIds)) {
+    aggregates.set(aggregate.serverId, {
+      tasks_total: aggregate.tasksTotal,
+      sessions_total: aggregate.sessionsTotal,
+      tasks_active: 0,
     });
+  }
+  for (const aggregate of ports.repository.listActiveTaskAggregates(serverIds)) {
+    const current = aggregates.get(aggregate.serverId) ?? {
+      tasks_total: 0,
+      sessions_total: 0,
+      tasks_active: 0,
+    };
+    current.tasks_active = aggregate.tasksActive;
+    aggregates.set(aggregate.serverId, current);
   }
 
   const serverEntries = await Promise.all(
@@ -108,12 +106,23 @@ export async function listServers(ports: ListServersPorts): Promise<ListServersP
     }),
   );
 
-  const activeCount = rows.filter((row) => row.stoppedAt === null).length;
-
   return {
-    servers: serverEntries,
-    active_count: activeCount,
-    total_count: rows.length,
+    servers: serverEntries.sort((a, b) => a.started_at - b.started_at),
+    active_count: selected.activeCount,
+    total_count: selected.totalCount,
+    returned_count: serverEntries.length,
+    truncated:
+      selected.stoppedCandidateCount > serverEntries.filter((entry) => entry.stopped).length,
     adapter_version: ports.repository.adapterVersion(),
   };
+}
+
+function parseDate(
+  value: string | undefined,
+  name: "since" | "until",
+): { status: "valid"; value?: number } | { status: "error"; message: string } {
+  if (value === undefined) return { status: "valid" };
+  const parsed = Date.parse(value);
+  if (Number.isNaN(parsed)) return { status: "error", message: `Invalid ${name} date: ${value}` };
+  return { status: "valid", value: parsed };
 }

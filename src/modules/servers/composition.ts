@@ -28,7 +28,8 @@ import type {
   ExistingActiveServer,
   ListAgentsInput,
   ListAgentsOutcome,
-  ListServersPayload,
+  ListServersInput,
+  ListServersOutcome,
   StartServerInput,
   StartServerOutcome,
   StopServerOutcome,
@@ -44,7 +45,7 @@ import { launchOnFreePort } from "./infrastructure/sdk-launcher.js";
 import { probeServer } from "./infrastructure/server-liveness.js";
 import {
   getServer,
-  listServerRecords,
+  listActiveServerRecords,
   registerServer,
   removeServer,
 } from "./infrastructure/server-registry.js";
@@ -52,13 +53,11 @@ import { serverRepository } from "./infrastructure/server-repository.js";
 import { usageAdapter } from "./infrastructure/usage-adapter.js";
 
 function listActiveServers(): ExistingActiveServer[] {
-  return listServerRecords()
-    .filter((row) => row.stoppedAt === null)
-    .map((row) => ({
-      base_url: row.baseUrl,
-      port: Number(new URL(row.baseUrl).port),
-      directory: row.directory,
-    }));
+  return listActiveServerRecords().map((row) => ({
+    base_url: row.baseUrl,
+    port: Number(new URL(row.baseUrl).port),
+    directory: row.directory,
+  }));
 }
 
 const startServerPorts: StartServerPorts<Config> = {
@@ -89,8 +88,8 @@ export function startServer(input: StartServerInput): Promise<StartServerOutcome
   return startServerUseCase(startServerPorts, input);
 }
 
-export function listServers(): Promise<ListServersPayload> {
-  return listServersUseCase(listServersPorts);
+export function listServers(input?: ListServersInput): Promise<ListServersOutcome> {
+  return listServersUseCase(listServersPorts, input);
 }
 
 export function listAgents(input: ListAgentsInput): Promise<ListAgentsOutcome> {

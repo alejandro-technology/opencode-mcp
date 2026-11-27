@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import {
   getDb,
   getInstanceId,
@@ -9,10 +9,10 @@ import {
   withImmediateTx,
 } from "../../platform/index.js";
 import type {
-  RunRecordLite,
+  ServerActiveTaskAggregate,
   ServerInstance,
   ServerRecord,
-  TaskRecordLite,
+  ServerTaskAggregate,
 } from "../domain/server.js";
 
 export type OpencodeServerInstance = ServerInstance;
@@ -91,20 +91,97 @@ export function killAllServers() {
   }
 }
 
-/** Durable server rows, oldest first (drives the listing use case). */
-export function listServerRecords(): ServerRecord[] {
-  return getDb().select().from(serversTable).orderBy(asc(serversTable.startedAt)).all();
+/** Durable server rows selected for listing, with SQL counts. */
+export function listServerRecords(input: { limit: number; since?: number; until?: number }): {
+  rows: ServerRecord[];
+  totalCount: number;
+  activeCount: number;
+  stoppedCandidateCount: number;
+} {
+  const db = getDb();
+  const stoppedFilters = [isNotNull(serversTable.stoppedAt)];
+  if (input.since !== undefined) stoppedFilters.push(gte(serversTable.startedAt, input.since));
+  if (input.until !== undefined) stoppedFilters.push(lt(serversTable.startedAt, input.until));
+  const activeRows = db
+    .select()
+    .from(serversTable)
+    .where(isNull(serversTable.stoppedAt))
+    .orderBy(asc(serversTable.startedAt))
+    .all();
+  const [{ count: totalCount }] = db
+    .select({ count: sql<number>`count(*)` })
+    .from(serversTable)
+    .all();
+  const [{ count: activeCount }] = db
+    .select({ count: sql<number>`count(*)` })
+    .from(serversTable)
+    .where(isNull(serversTable.stoppedAt))
+    .all();
+  const [{ count: stoppedCandidateCount }] = db
+    .select({ count: sql<number>`count(*)` })
+    .from(serversTable)
+    .where(and(...stoppedFilters))
+    .all();
+  const remaining = Math.max(0, input.limit - activeRows.length);
+  const stoppedRows =
+    remaining === 0
+      ? []
+      : db
+          .select()
+          .from(serversTable)
+          .where(and(...stoppedFilters))
+          .orderBy(desc(serversTable.startedAt))
+          .limit(remaining)
+          .all();
+  return {
+    rows: [...activeRows, ...stoppedRows].sort((a, b) => a.startedAt - b.startedAt),
+    totalCount,
+    activeCount,
+    stoppedCandidateCount,
+  };
 }
 
-/** Durable task rows (the listing use case aggregates them per server). */
-export function listTaskRecords(): TaskRecordLite[] {
-  return getDb().select().from(tasksTable).all();
+export function listActiveServerRecords(): ServerRecord[] {
+  return getDb()
+    .select()
+    .from(serversTable)
+    .where(isNull(serversTable.stoppedAt))
+    .orderBy(asc(serversTable.startedAt))
+    .all();
 }
 
-/** Run rows for the given ids; an empty id list skips the query. */
-export function listRunRecords(runIds: string[]): RunRecordLite[] {
-  if (runIds.length === 0) return [];
-  return getDb().select().from(taskRuns).where(inArray(taskRuns.runId, runIds)).all();
+/** SQL task/session aggregates for the selected server page. */
+export function listTaskAggregates(serverIds: string[]): ServerTaskAggregate[] {
+  if (serverIds.length === 0) return [];
+  return getDb()
+    .select({
+      serverId: tasksTable.serverId,
+      tasksTotal: sql<number>`count(*)`,
+      sessionsTotal: sql<number>`count(distinct ${tasksTable.sessionId})`,
+    })
+    .from(tasksTable)
+    .where(inArray(tasksTable.serverId, serverIds))
+    .groupBy(tasksTable.serverId)
+    .all();
+}
+
+/** SQL active-task aggregates for the selected server page. */
+export function listActiveTaskAggregates(serverIds: string[]): ServerActiveTaskAggregate[] {
+  if (serverIds.length === 0) return [];
+  return getDb()
+    .select({ serverId: tasksTable.serverId, tasksActive: sql<number>`count(*)` })
+    .from(tasksTable)
+    .innerJoin(taskRuns, eq(taskRuns.runId, tasksTable.currentRunId))
+    .where(
+      and(
+        isNull(tasksTable.cancelledAt),
+        isNull(taskRuns.finalizedAt),
+        isNull(taskRuns.cancelledAt),
+        inArray(tasksTable.serverId, serverIds),
+      ),
+    )
+    .groupBy(tasksTable.serverId)
+    .all();
 }
 
 /** Owner instance id of this MCP process. */

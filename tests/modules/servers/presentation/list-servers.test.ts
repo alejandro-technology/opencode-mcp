@@ -40,6 +40,36 @@ describe("opencode_list_servers", () => {
     expect(parsed.adapter_version.slice(`${version}+`.length).length).toBeGreaterThan(0);
   });
 
+  it("registers limit, since, and until with a default limit of 20", () => {
+    const fake = createFakeMcpServer();
+    registerOpencodeListServers(fake.server);
+    const config = fake.registerTool.mock.calls[0][1] as {
+      inputSchema: {
+        limit: { parse: (value: unknown) => unknown };
+        since: { parse: (value: unknown) => unknown };
+        until: { parse: (value: unknown) => unknown };
+      };
+    };
+
+    expect(config.inputSchema.limit.parse(undefined)).toBe(20);
+    expect(config.inputSchema.limit.parse(200)).toBe(200);
+    expect(config.inputSchema.since.parse("2026-11-26")).toBe("2026-11-26");
+    expect(config.inputSchema.until.parse("2026-11-27T00:00:00Z")).toBe("2026-11-27T00:00:00Z");
+  });
+
+  it("returns jsonError for an invalid date filter", async () => {
+    const fake = createFakeMcpServer();
+    registerOpencodeListServers(fake.server);
+
+    const result = await fake.getHandler()({ since: "invalid" });
+
+    expect(result).toMatchObject({ isError: true });
+    expect(JSON.parse(result.content[0].text)).toEqual({
+      status: "error",
+      message: "Invalid since date: invalid",
+    });
+  });
+
   it("reports adapter_version matching package.json plus a build id", async () => {
     const { version } = JSON.parse(
       readFileSync(new URL("../../../../package.json", import.meta.url), "utf8"),

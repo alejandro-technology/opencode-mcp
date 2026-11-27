@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { jsonResult } from "../../../platform/index.js";
+import { z } from "zod";
+import { jsonError, jsonResult } from "../../../platform/index.js";
 import { listServers } from "../../composition.js";
 
 export function registerOpencodeListServers(server: McpServer) {
@@ -7,11 +8,18 @@ export function registerOpencodeListServers(server: McpServer) {
     "opencode_list_servers",
     {
       description:
-        "List every OpenCode server known to this host (active and stopped) with its base URL, port, directory, owner, liveness, and task/session aggregates. Call this BEFORE opencode_start_server to find active servers/ports and avoid duplicate spawns.",
-      inputSchema: {},
+        "List OpenCode servers with optional limit, since, and until ISO-8601 date filters. Live servers are always included regardless of filters or limit; stopped servers are newest-first for selection and the response is ordered by started_at. Call this BEFORE opencode_start_server to find active servers/ports and avoid duplicate spawns.",
+      inputSchema: {
+        limit: z.number().int().min(1).max(200).optional().default(20),
+        since: z.string().optional(),
+        until: z.string().optional(),
+      },
     },
-    async () => {
-      return jsonResult(await listServers());
+    async (input) => {
+      const outcome = await listServers(input);
+      return "status" in outcome && outcome.status === "error"
+        ? jsonError(outcome)
+        : jsonResult(outcome);
     },
   );
 }
