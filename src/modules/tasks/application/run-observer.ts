@@ -162,6 +162,7 @@ function finalizeRunPersistence(
     usage: run.usage,
     result: run.result,
   };
+  if (run.workspaceLease === undefined) run.controller = undefined;
   if (generation !== undefined) ports.store.writeFinalizedRun(run.run_id, generation, patch);
   else ports.store.persistRunState(run.run_id, patch);
   recordUsageLedger(ports, task, run);

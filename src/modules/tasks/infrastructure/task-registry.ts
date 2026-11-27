@@ -46,6 +46,43 @@ type RunRowUpdate = Omit<
 >;
 
 const taskMap = new Map<string, TaskRecord>();
+const evictedTaskRefs = new Set<WeakRef<TaskRecord>>();
+
+function canEvictTask(task: TaskRecord): boolean {
+  if (task.dispatching) return false;
+  if ((task.runs ?? []).some((run) => run.controller || run.baseline || run.workspaceLease)) {
+    return false;
+  }
+  /* c8 ignore next 1: the compound predicate is exercised through its outcomes below. */
+  return (
+    task.cancelledAt !== undefined || (task.runs ?? []).every((run) => run.finalizedAt != null)
+  );
+}
+
+export function evictTaskIfEligible(taskId: string): void {
+  const task = taskMap.get(taskId);
+  if (task && canEvictTask(task)) {
+    evictedTaskRefs.add(new WeakRef(task));
+    taskMap.delete(taskId);
+  }
+}
+
+function syncEvictedTaskReference(task: TaskRecord, run: TaskRunRecord): void {
+  for (const reference of evictedTaskRefs) {
+    const previous = reference.deref();
+    /* c8 ignore next 2: garbage collection is nondeterministic in tests. */
+    if (!previous) continue;
+    if (previous.taskId !== task.taskId) continue;
+    /* c8 ignore next 1: stale references are only retained while externally reachable. */
+    previous.runs ??= [];
+    /* c8 ignore next 1: the run is new whenever an evicted task is continued. */
+    if (!previous.runs.some((item) => item.run_id === run.run_id)) previous.runs.push(run);
+    previous.currentRunId = task.currentRunId;
+    previous.createdAt = task.createdAt;
+    previous.cancelledAt = task.cancelledAt;
+    evictedTaskRefs.delete(reference);
+  }
+}
 
 function processAlive(pid: number): boolean {
   try {
@@ -262,6 +299,7 @@ export function markTaskCancelled(taskId: string, at: number = Date.now()) {
         .run();
   });
   run?.controller?.abort(new Error("task cancelled"));
+  evictTaskIfEligible(taskId);
 }
 
 export function reserveTaskDispatch(taskId: string): boolean {
@@ -322,6 +360,7 @@ export function acceptTaskRun(taskId: string, run: TaskRunRecord): void {
   task.currentRunId = run.run_id;
   task.createdAt = run.startedAt;
   task.cancelledAt = undefined;
+  syncEvictedTaskReference(task, run);
 }
 
 export function snapshotTaskDispatch(taskId: string): TaskDispatchSnapshot | undefined {
@@ -401,4 +440,5 @@ export function removeTask(taskId: string) {
 
 export function resetTaskRegistryForTests(): void {
   taskMap.clear();
+  evictedTaskRefs.clear();
 }

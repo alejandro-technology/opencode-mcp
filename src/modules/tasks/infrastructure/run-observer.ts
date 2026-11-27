@@ -26,12 +26,25 @@ import {
   stopServerObservers as stopServerObserversUseCase,
 } from "../application/run-observer.js";
 import { resolveTaskGateway } from "./gateway.js";
-import { allTasks, getTask, tasksForServer } from "./task-registry.js";
+import { allTasks, evictTaskIfEligible, getTask, tasksForServer } from "./task-registry.js";
 
 export { resetRunObserversForTests };
 
+function evictFinalizedRun(runId: string): void {
+  const row = getDb()
+    .select({ taskId: taskRuns.taskId })
+    .from(taskRuns)
+    .where(eq(taskRuns.runId, runId))
+    .get();
+  if (!row) return;
+  evictTaskIfEligible(row.taskId);
+}
+
 export function persistRunState(runId: string, patch: RunStatePatch): void {
   getDb().update(taskRuns).set(patch).where(eq(taskRuns.runId, runId)).run();
+  if (patch.reportReady === true && patch.finalizedAt != null) {
+    evictFinalizedRun(runId);
+  }
 }
 
 export function claimRunFinalization(runId: string): number | undefined {
@@ -85,6 +98,9 @@ export function writeFinalizedRun(
       ),
     )
     .run();
+  if (result.changes === 1 && patch.reportReady === true && patch.finalizedAt != null) {
+    evictFinalizedRun(runId);
+  }
   return result.changes === 1;
 }
 

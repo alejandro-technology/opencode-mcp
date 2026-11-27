@@ -23,6 +23,7 @@ import {
   type TaskRecord,
   tasksForServer,
 } from "../../../../src/modules/tasks/index.js";
+import { persistRunState } from "../../../../src/modules/tasks/infrastructure/run-observer.js";
 import {
   releaseWorkspace,
   reserveWorkspace,
@@ -247,6 +248,26 @@ describe("markTaskCancelled", () => {
     removeTask("t-cancel");
   });
 
+  it("evicts a cancelled task without runtime resources", () => {
+    const task = makeTask({ taskId: "t-cancel-evict" });
+    registerTask(task);
+
+    markTaskCancelled("t-cancel-evict", 1234);
+
+    expect(getTask("t-cancel-evict")).not.toBe(task);
+    expect(getTask("t-cancel-evict")?.cancelledAt).toBe(1234);
+  });
+
+  it("evicts a cancelled task with no in-memory run history", () => {
+    const task = makeTask({ taskId: "t-cancel-no-runs" });
+    registerTask(task);
+    task.runs = undefined;
+
+    markTaskCancelled("t-cancel-no-runs", 1234);
+
+    expect(getTask("t-cancel-no-runs")).not.toBe(task);
+  });
+
   it("is a no-op for an unknown task id", () => {
     expect(() => markTaskCancelled("nope")).not.toThrow();
     expect(getTask("nope")).toBeUndefined();
@@ -467,6 +488,142 @@ describe("durable task state", () => {
     expect(tasksForServer("srv").map((item) => item.taskId)).toEqual(["durable-full"]);
     expect(allTasks().map((item) => item.taskId)).toContain("durable-full");
     expect(allTasks().map((item) => item.taskId)).toContain("durable-full");
+  });
+
+  it("evicts a finalized task and rehydrates it for registry queries", () => {
+    const task = makeTask({
+      taskId: "evict-finalized",
+      currentRunId: "run-evict-finalized",
+      runs: [
+        {
+          run_id: "run-evict-finalized",
+          message_id: "msg-evict-finalized",
+          startedAt: 1,
+          finalizedAt: 2,
+        },
+      ],
+    });
+    registerTask(task);
+
+    persistRunState("run-evict-finalized", { reportReady: true, finalizedAt: 2 });
+
+    expect(getTask("evict-finalized")).not.toBe(task);
+    expect(getTask("evict-finalized")).toMatchObject({
+      taskId: "evict-finalized",
+      currentRunId: "run-evict-finalized",
+      runs: [{ run_id: "run-evict-finalized", finalizedAt: 2, reportReady: true }],
+    });
+    expect(allTasks().map((item) => item.taskId)).toContain("evict-finalized");
+    expect(tasksForServer("srv-1").map((item) => item.taskId)).toContain("evict-finalized");
+  });
+
+  it("keeps finalized tasks with runtime resources or dispatch reservations", () => {
+    const controllerTask = makeTask({
+      taskId: "evict-controller",
+      currentRunId: "run-evict-controller",
+      runs: [
+        {
+          run_id: "run-evict-controller",
+          message_id: "msg-evict-controller",
+          startedAt: 1,
+          finalizedAt: 2,
+          controller: new AbortController(),
+        },
+      ],
+    });
+    registerTask(controllerTask);
+    persistRunState("run-evict-controller", { reportReady: true, finalizedAt: 2 });
+    expect(getTask("evict-controller")).toBe(controllerTask);
+
+    const leaseTask = makeTask({
+      taskId: "evict-lease",
+      currentRunId: "run-evict-lease",
+      runs: [
+        {
+          run_id: "run-evict-lease",
+          message_id: "msg-evict-lease",
+          startedAt: 1,
+          finalizedAt: 2,
+          workspaceLease: Symbol("lease"),
+        },
+      ],
+    });
+    registerTask(leaseTask);
+    persistRunState("run-evict-lease", { reportReady: true, finalizedAt: 2 });
+    expect(getTask("evict-lease")).toBe(leaseTask);
+
+    const baselineTask = makeTask({
+      taskId: "evict-baseline",
+      currentRunId: "run-evict-baseline",
+      runs: [
+        {
+          run_id: "run-evict-baseline",
+          message_id: "msg-evict-baseline",
+          startedAt: 1,
+          finalizedAt: 2,
+          baseline: { root: "/workspace", files: new Map() },
+        },
+      ],
+    });
+    registerTask(baselineTask);
+    if (!baselineTask.runs?.[0]) throw new Error("expected baseline run");
+    baselineTask.runs[0].baseline = { root: "/workspace", files: new Map() };
+    persistRunState("run-evict-baseline", { reportReady: true, finalizedAt: 2 });
+    expect(getTask("evict-baseline")).toBe(baselineTask);
+
+    const unfinishedTask = makeTask({
+      taskId: "evict-unfinished",
+      currentRunId: "run-evict-unfinished",
+      runs: [
+        {
+          run_id: "run-evict-unfinished",
+          message_id: "msg-evict-unfinished",
+          startedAt: 1,
+        },
+      ],
+    });
+    registerTask(unfinishedTask);
+    persistRunState("run-evict-unfinished", { reportReady: true, finalizedAt: 2 });
+    expect(getTask("evict-unfinished")).toBe(unfinishedTask);
+
+    const mixedHistoryTask = makeTask({
+      taskId: "evict-mixed-history",
+      currentRunId: "run-evict-mixed-final",
+      runs: [
+        {
+          run_id: "run-evict-mixed-old",
+          message_id: "msg-evict-mixed-old",
+          startedAt: 1,
+          finalizedAt: 2,
+        },
+        {
+          run_id: "run-evict-mixed-final",
+          message_id: "msg-evict-mixed-final",
+          startedAt: 2,
+        },
+      ],
+    });
+    registerTask(mixedHistoryTask);
+    persistRunState("run-evict-mixed-final", { reportReady: true, finalizedAt: 3 });
+    expect(getTask("evict-mixed-history")).toBe(mixedHistoryTask);
+
+    const dispatchingTask = makeTask({
+      taskId: "evict-dispatching",
+      currentRunId: "run-evict-dispatching",
+      runs: [
+        {
+          run_id: "run-evict-dispatching",
+          message_id: "msg-evict-dispatching",
+          startedAt: 1,
+          finalizedAt: 2,
+        },
+      ],
+    });
+    registerTask(dispatchingTask);
+    expect(reserveTaskDispatch("evict-dispatching")).toBe(true);
+    persistRunState("run-evict-dispatching", { reportReady: true, finalizedAt: 2 });
+    expect(getTask("evict-dispatching")).toBe(dispatchingTask);
+    releaseTaskDispatch("evict-dispatching");
   });
 
   it("rehydrates a minimal task with no optional fields after restart", () => {

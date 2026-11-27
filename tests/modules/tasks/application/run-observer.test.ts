@@ -733,6 +733,13 @@ describe("run observer", () => {
     await stopServerObservers(ports, "server-1");
   });
 
+  it("handles a server task whose run history is unavailable", async () => {
+    const task = register("shutdown-no-runs");
+    task.runs = undefined;
+
+    await stopServerObservers(ports, "server-1");
+  });
+
   it("skips removed tasks during shutdown observer cleanup", async () => {
     register("orphan", { baseline: { root: "/workspace", files: new Map() } });
     deriveTaskStatusMock.mockResolvedValue({ task_id: "orphan", status: "running" });
