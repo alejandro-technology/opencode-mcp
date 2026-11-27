@@ -71,7 +71,10 @@ function syncEvictedTaskReference(task: TaskRecord, run: TaskRunRecord): void {
   for (const reference of evictedTaskRefs) {
     const previous = reference.deref();
     /* c8 ignore next 2: garbage collection is nondeterministic in tests. */
-    if (!previous) continue;
+    if (!previous) {
+      evictedTaskRefs.delete(reference);
+      continue;
+    }
     if (previous.taskId !== task.taskId) continue;
     /* c8 ignore next 1: stale references are only retained while externally reachable. */
     previous.runs ??= [];
