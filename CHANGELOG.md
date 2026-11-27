@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Releases before `1.2.0` predate this file and are not documented here.
 
+## [1.7.0] — 2026-11-27
+
+Every unbounded SQL path is bounded, indexed, or pushed into the database:
+tool responses stop growing with the accumulated history and the hot cache
+stops retaining finalized work.
+
+- **`opencode_list_servers` is bounded and filterable.** New optional inputs:
+  `limit` (integer 1..200, default 20), `since` and `until` (ISO-8601 strings,
+  inclusive/exclusive bounds on `started_at`). Live servers are always
+  included regardless of filters or limit (hiding a reusable server would
+  break the reuse flow); stopped servers are selected newest-first within the
+  remaining slots and the response stays ordered oldest-first. The payload
+  gains `returned_count` and `truncated`; `total_count`/`active_count` keep
+  their meaning but now come from SQL `COUNT(*)`. The in-JS aggregation that
+  loaded every task row and every run row (with report/usage/result JSON
+  blobs) to compute three counters is gone: per-page aggregates now run as
+  `COUNT(*)`/`COUNT(DISTINCT session_id)`/`GROUP BY` queries restricted to
+  the returned server ids.
+- **Missing indexes added via schema migration to `user_version` 3.** SQLite
+  does not auto-index foreign keys, so every task lookup by run rows, server
+  lookup by tasks, run pruning by `finalized_at`, and the servers listing
+  order were full scans. Migration 3 creates `idx_task_runs_task_id`,
+  `idx_tasks_server_id`, `idx_task_runs_finalized_at`, and
+  `idx_servers_started_at` idempotently; a v2 database keeps every row
+  (the `quota_snapshots` drop is now gated behind pre-v2 upgrades).
+- **Run pruning filters live in SQL.** `pruneTerminalTaskRuns` scanned the
+  whole `task_runs` table and queried `workspaces` once per candidate; it is
+  now a single `DELETE ... WHERE run_id IN (SELECT ...)` preserving the exact
+  semantics (`uncertain` dispatch, failed checks, retained workspaces).
+- **The task hot cache evicts finalized work.** The in-memory task map never
+  dropped anything, so after a restart the shutdown drain hydrated every task
+  ever recorded (including sibling processes') with all their JSON blobs.
+  Tasks are evicted once finalized or cancelled with no runtime resources
+  attached (controller, baseline, workspace lease) and no dispatch in
+  flight; on-demand re-hydration already existed. A `WeakRef` registry keeps
+  externally-held stale records in sync on continuation, and dead references
+  are dropped.
+
 ## [1.6.0] — 2026-11-27
 
 The codebase is restructured into a modular layered architecture, all 13
