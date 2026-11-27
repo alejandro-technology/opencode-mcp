@@ -7,8 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Releases before `1.2.0` predate this file and are not documented here.
 
-## Unreleased
+## [1.6.0] — 2026-11-27
 
+The codebase is restructured into a modular layered architecture, all 13
+findings of the end-to-end audit are resolved, and the workspaces/tasks
+registries gain five correctness fixes.
+
+- **Modular layered architecture.** The former two-module layout
+  (`tools` + `shared`) becomes eight modules under `src/modules/` —
+  `platform`, `servers`, `tasks`, `workspaces`, `verification`, `usage`,
+  `presentation`, and `tools` — each layered (`domain` / `application` /
+  `infrastructure` / `presentation`) with a root facade `index.ts` as its
+  only public runtime surface. Modules import each other only through
+  facades or `domain`/`application` contracts, and an architecture
+  guardrail (`tests/architecture/module-boundaries.test.ts`) auto-discovers
+  new modules and enforces the rules: no frameworks in domain/application,
+  an acyclic import graph (type-only imports included), and no cross-module
+  internals. `src/modules/shared/` is gone; SQLite persistence lives in
+  `platform/infrastructure/persistence/sqlite/`.
+- **All 13 E2E audit findings resolved** (`AUDIT-E2E.md`). Verification
+  heartbeat/progress and mid-flight cancel semantics are reworked (1-4);
+  the evidence inventory ignores generated build directories (5);
+  `adapter_version` composes with a git build-id (11); stale legacy
+  `mcp_instances` rows are pruned at open() (12); and the workspace
+  inventory is socket-proof with declared checks decoupled from the
+  evidence baseline (13).
+- **Five workspaces/tasks correctness fixes.** `GitWorkspace` handles keep
+  their identity across re-hydration (a retry after a `dirty` cleanup no
+  longer fails with `not_owned`); workspace removal is finalized before
+  scope cleanup so memory and the database agree; cleanup leases orphaned
+  by a dead owner instance are recovered with a CAS-style claim-time owner
+  stamp that never stomps a live sibling's lease; a just-created worktree
+  is rolled back when its workspace row cannot persist; and task removal
+  holds the workspace lease until in-flight check processes drain.
 - **Real OpenCode Go quota data replaces the docs scrape.** `usage-limits.ts`
   now fetches `https://opencode.ai/console/api/go/status` (plan +
   shared-allowance meters for the 5h/week/month windows, real used/limit
