@@ -82,44 +82,29 @@ export function releaseWorkspace(token: symbol): void {
   });
 }
 
-const ACTIVE_EXECUTION_STATES = new Set(["pending", "running"]);
-
-type PrunableRunRow = {
-  run_id: string;
-  dispatch_state: string;
-  execution_state: string | null;
-  report_ready: number;
-  finalized_at: number | null;
-  workspace_id: string | null;
-};
-
-function workspaceRetained(workspaceId: string | null): boolean {
-  if (workspaceId === null) return false;
-  const row = getRawDb()
-    .prepare("SELECT state FROM workspaces WHERE workspace_id = ?")
-    .get(workspaceId) as { state: string } | undefined;
-  return row !== undefined && row.state !== "removed";
-}
-
 export function pruneTerminalTaskRuns(ttlMs: number): number {
   const cutoff = Date.now() - ttlMs;
   return withImmediateTx(() => {
-    const rows = getRawDb()
+    const result = getRawDb()
       .prepare(
-        "SELECT r.run_id, r.dispatch_state, r.execution_state, r.report_ready, r.finalized_at, t.workspace_id FROM task_runs r JOIN tasks t ON t.task_id = r.task_id",
+        `DELETE FROM task_runs
+         WHERE run_id IN (
+           SELECT r.run_id
+           FROM task_runs r
+           JOIN tasks t ON t.task_id = r.task_id
+           WHERE r.finalized_at IS NOT NULL
+             AND r.finalized_at < ?
+             AND r.dispatch_state <> 'uncertain'
+             AND r.report_ready = 1
+             AND (r.execution_state IS NULL OR r.execution_state NOT IN ('pending', 'running'))
+             AND NOT EXISTS (
+               SELECT 1 FROM workspaces w
+               WHERE w.workspace_id = t.workspace_id
+                 AND w.state <> 'removed'
+             )
+         )`,
       )
-      .all() as PrunableRunRow[];
-    const prunable = rows.filter(
-      (row) =>
-        row.finalized_at !== null &&
-        row.finalized_at < cutoff &&
-        row.dispatch_state !== "uncertain" &&
-        row.report_ready === 1 &&
-        !ACTIVE_EXECUTION_STATES.has(row.execution_state ?? "") &&
-        !workspaceRetained(row.workspace_id),
-    );
-    const statement = getRawDb().prepare("DELETE FROM task_runs WHERE run_id = ?");
-    for (const row of prunable) statement.run(row.run_id);
-    return prunable.length;
+      .run(cutoff);
+    return result.changes;
   });
 }

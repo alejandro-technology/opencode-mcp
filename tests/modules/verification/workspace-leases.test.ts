@@ -414,4 +414,42 @@ describe("terminal run retention", () => {
     expect(pruneTerminalTaskRuns(60_000)).toBe(0);
     expect(runIds()).toEqual(["recent"]);
   });
+
+  it("keeps an old terminal run whose workspace is still retained", () => {
+    const now = Date.now();
+    const ttl = 60_000;
+    insertRun("kept-retained", "task-retained", {
+      executionState: "completed",
+      reportReady: true,
+      finalizedAt: now - 2 * ttl,
+      workspaceId: "ws-retained",
+    });
+    insertWorkspaceRow("ws-retained", "active");
+
+    expect(pruneTerminalTaskRuns(ttl)).toBe(0);
+    expect(runIds()).toEqual(["kept-retained"]);
+  });
+
+  it("leaves a large batch of recent terminal runs untouched", () => {
+    const now = Date.now();
+    const ttl = 60_000;
+    const total = 500;
+    for (let index = 0; index < total; index += 1) {
+      insertRun(`recent-${index}`, `task-recent-${index}`, {
+        executionState: "completed",
+        reportReady: true,
+        finalizedAt: now,
+      });
+    }
+    insertRun("old-prunable", "task-old-prunable", {
+      executionState: "completed",
+      reportReady: true,
+      finalizedAt: now - 2 * ttl,
+    });
+
+    expect(pruneTerminalTaskRuns(ttl)).toBe(1);
+    expect(runIds()).toHaveLength(total);
+    expect(runIds()).not.toContain("old-prunable");
+    expect(pruneTerminalTaskRuns(ttl)).toBe(0);
+  });
 });
