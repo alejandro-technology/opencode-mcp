@@ -46,7 +46,7 @@ See [Installation](#installation) for manual config, and from-source options.
 | `opencode_get_task_result` | Fetch the final result of a completed task                                                                |
 | `opencode_wait_for_task`   | Long-poll one or more delegated tasks until they finish (`mode: "all"` or `"any"`) or the timeout elapses; optional `include_progress` best-effort enriches unfinished tasks within the same deadline, falling back to the last observed status/progress when time runs out |
 
-Delegation workflow and model-selection guidance are provided through the MCP server instructions.
+Delegation workflow and model-selection guidance are provided through the MCP server instructions. For hosts that ignore MCP server instructions or lazy-load tool schemas, you can also add the optional snippet in [Agent instructions](#agent-instructions).
 
 ## How it works
 ![opencode mcp architecture](./opencode-architecture.svg)
@@ -146,6 +146,35 @@ Then point your MCP host at the built entrypoint:
 ```
 
 Restart your MCP host after editing the config; the `opencode_*` tools should appear in its tool list.
+
+## Agent instructions
+
+Some MCP hosts ignore server-provided instructions or lazy-load MCP tool schemas until a tool is explicitly requested. If you want your agent to be aware of `opencode-mcp` without forcing its use, paste the snippet below into your project or global instruction file (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, Cursor rules, Codex `AGENTS.md`, Antigravity rules, OpenCode `AGENTS.md`, etc.):
+
+```markdown
+<!-- OPENCODE AGENTS PROTOCOL-->
+## Optional Delegation via `opencode-mcp`
+
+You have optional access to the `opencode-mcp` server (`opencode_*` tools) for delegating work to asynchronous OpenCode subagents. Use it only when your own judgment says offloading genuinely helps—it is never required, and straightforward work should be handled directly or with native tools whenever simpler.
+
+Where it tends to add value:
+- **Context protection**: large codebase exploration, log analysis, or repetitive test-fix loops that would bloat the main conversation.
+- **Parallelism & model routing**: independent subtasks that benefit from running asynchronously in parallel or on cheaper/specialized OpenCode agents and models.
+- **Isolation & verification**: risky or parallel edits in an isolated Git worktree (`workspace_mode: "worktree"`) or runs where structured verification (`expected_changes`, `checks`) is useful.
+
+Available tools:
+- **Servers & discovery**: `opencode_list_servers` (`limit`, `since`, `until`) lists active and recent servers; `opencode_start_server` (`port`, `external_directory`: `read-only` | `allow` | `deny`) starts a headless OpenCode server in the current working directory; `opencode_stop_server` (`server_id`) stops it; `opencode_list_agents` (`server_id`, `directory`) discovers available agents, exact `provider/model` IDs, and quota/pricing tiers.
+- **Dispatch & control**: `opencode_start_task` (`server_id`, `prompt`, `directory`, `workspace_mode`: `shared` | `worktree`, `base_ref`, `agent`, `model`, `expected_changes`, `checks`) starts an async subagent session; `opencode_continue_task` (`task_id`, `prompt`, `agent`, `model`, `expected_changes`, `checks`) sends a follow-up to the same session; `opencode_cancel_task` (`task_id`) aborts a running task.
+- **Waiting & retrieval**: `opencode_wait_for_task` (`task_ids`, `mode`: `all` | `any`, `timeout_ms`, `poll_interval_ms`, `until`: `execution` | `report`, `include_progress`) waits for one or more tasks to finish; `opencode_get_task_status` (`task_id`, `run_id`, `include_progress`) checks progress without blocking; `opencode_get_task_result` (`task_id`, `run_id`) fetches the final output, execution report, and usage metrics.
+- **Cleanup**: `opencode_cleanup_workspace` (`workspace_id`, `discard_changes`) removes a managed Git worktree after its reports finalize.
+
+If you choose to use it:
+- Check `opencode_list_servers` before starting a new server, and inspect `opencode_list_agents` so any `model` override is copied verbatim as `provider/model`.
+- `opencode_wait_for_task` intentionally returns early around ~55s with `timed_out: true` to stay within host timeouts—call it again until tasks finish, then fetch `opencode_get_task_result`.
+- Managed worktrees are kept after completion until removed with `opencode_cleanup_workspace` (pass `discard_changes: true` if the task wrote files).
+<!-- END OPENCODE AGENTS PROTOCOL-->
+
+```
 
 ## Configuration
 
