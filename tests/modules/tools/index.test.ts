@@ -1,8 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { registerTools } from "../../../src/modules/tools/index.js";
 import { createFakeMcpServer } from "../../../src/test-utils/fake-mcp-server.js";
 
 describe("registerTools", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("registers every opencode tool", () => {
     const fake = createFakeMcpServer();
 
@@ -22,6 +26,16 @@ describe("registerTools", () => {
       "opencode_cancel_task",
       "opencode_cleanup_workspace",
     ]);
+  });
+
+  it("registers no opencode_* tools at terminal delegation depth", () => {
+    vi.stubEnv("OPENCODE_MCP_DEPTH", "1");
+    vi.stubEnv("OPENCODE_MCP_MAX_DELEGATION_DEPTH", "1");
+    const fake = createFakeMcpServer();
+
+    registerTools(fake.server);
+
+    expect(fake.registerTool).not.toHaveBeenCalled();
   });
 
   it("wires the stop tool with the tasks-module observer drain", async () => {

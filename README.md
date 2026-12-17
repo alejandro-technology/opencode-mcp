@@ -1,9 +1,8 @@
 # opencode-mcp
-
 [![CI](https://github.com/alejandro-technology/opencode-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/alejandro-technology/opencode-mcp/actions/workflows/ci.yml)
 [![coverage](https://img.shields.io/badge/coverage-100%25-brightgreen)](https://github.com/alejandro-technology/opencode-mcp/blob/main/vitest.config.ts)
 [![npm](https://img.shields.io/npm/v/mcp-server-opencode)](https://www.npmjs.com/package/mcp-server-opencode)
-[![OpenCode MCP on mcprush](https://mcprush.com/badge/opencode-mcp/score.svg)](https://mcprush.com/to/opencode-mcp?ref=badge)
+[![OpenCode MCP on mcprush](https://mcprush.com/badge/opencode-mcp/score.svg)](https://mcprush.com/to/opencode-mcp)
 
 **Keep your lead agent lean and save tokens by delegating heavy tasks to background subagents.**
 
@@ -224,6 +223,37 @@ The default is deliberately low: MCP hosts abort long tool requests with `MCP er
   ```
 
 If both are present, the **environment variable takes precedence** over the CLI argument. Invalid or non-numeric values fall back to the 55000 ms default.
+
+### Delegation depth
+
+Delegated task prompts include a nesting context block appended to the caller prompt:
+
+```
+[opencode-mcp delegation context]
+delegation_depth: 2
+max_delegation_depth: 2
+chain: server-a -> server-b (you)
+You are at the maximum delegation depth (2); opencode_* tools are disabled for this task. Do not delegate to subagents or call opencode_* tools; perform the task directly.
+[/opencode-mcp delegation context]
+```
+
+Depth and chain come from the process environment and are propagated automatically when a parent spawns an OpenCode server (`OPENCODE_MCP_DEPTH` and `OPENCODE_MCP_CHAIN` are internal inherited values, not host settings). The outer host process starts at depth `0`; a task dispatched to a server it spawned runs at depth `1`.
+
+`OPENCODE_MCP_MAX_DELEGATION_DEPTH` caps the chain (default `1`). Precedence matches `MCP_TOOL_TIMEOUT`: env var > `OPENCODE_MCP_MAX_DELEGATION_DEPTH=<n>` CLI arg > default. Once an MCP process reaches `delegation_depth >= max`, it runs in **terminal mode**: it registers no `opencode_*` tools at all, and its MCP instructions tell the agent to perform the task directly instead of delegating.
+
+Raise the cap when you want nested delegation, for example:
+
+```json
+{
+  "mcpServers": {
+    "opencode": {
+      "command": "node",
+      "args": ["/path/to/opencode-mcp/build/src/index.js"],
+      "env": { "OPENCODE_MCP_MAX_DELEGATION_DEPTH": "2" }
+    }
+  }
+}
+```
 
 ### Permissions and trust
 

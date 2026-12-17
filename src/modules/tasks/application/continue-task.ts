@@ -7,6 +7,7 @@
  * error payloads of the legacy tool.
  */
 
+import { injectDelegationContext } from "./delegation-prompt.js";
 import type { ContinueTaskInput, ContinueTaskPorts, ProvisionedRun } from "./dispatch-ports.js";
 import { error, result, type TaskToolOutcome } from "./outcome.js";
 import { parseModel } from "./parse-model.js";
@@ -110,7 +111,7 @@ export async function continueTask(
     const outcome = await gateway.dispatchPrompt({
       sessionId,
       messageId,
-      text: prompt,
+      text: injectDelegationContext(prompt, task.serverId),
       ...(agent ? { agent } : {}),
       ...(parsedModel ? { model: parsedModel } : {}),
     });

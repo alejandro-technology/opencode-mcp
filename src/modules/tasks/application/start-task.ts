@@ -11,6 +11,7 @@ import type {
   ExpectedChange,
   VerificationCheck,
 } from "../../verification/domain/execution-report.js";
+import { injectDelegationContext } from "./delegation-prompt.js";
 import type { ProvisionedRun, StartTaskInput, StartTaskPorts } from "./dispatch-ports.js";
 import { error, result, type TaskToolOutcome } from "./outcome.js";
 import { parseModel } from "./parse-model.js";
@@ -238,7 +239,7 @@ export async function startTask(
     const outcome = await gateway.dispatchPrompt({
       sessionId,
       messageId,
-      text: prompt,
+      text: injectDelegationContext(prompt, server_id),
       ...(agent ? { agent } : {}),
       ...(parsedModel ? { model: parsedModel } : {}),
     });

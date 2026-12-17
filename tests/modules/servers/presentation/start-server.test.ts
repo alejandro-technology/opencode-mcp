@@ -347,6 +347,27 @@ describe("opencode_start_server", () => {
     });
   });
 
+  it("passes incremented delegation depth and chain to the spawned server and restores its own env", async () => {
+    vi.stubEnv("OPENCODE_MCP_DEPTH", "1");
+    vi.stubEnv("OPENCODE_MCP_CHAIN", "parent-a");
+    let observed: { depth: string | undefined; chain: string | undefined } | undefined;
+    createOpencodeServerMock.mockImplementation(() => {
+      observed = {
+        depth: process.env.OPENCODE_MCP_DEPTH,
+        chain: process.env.OPENCODE_MCP_CHAIN,
+      };
+      return Promise.resolve({ url: "http://127.0.0.1:4096", close: vi.fn() });
+    });
+    const fake = createFakeMcpServer();
+    registerOpencodeStartServer(fake.server);
+
+    await fake.getHandler()({ port: undefined });
+
+    expect(observed).toEqual({ depth: "2", chain: "parent-a,generated-uuid" });
+    expect(process.env.OPENCODE_MCP_DEPTH).toBe("1");
+    expect(process.env.OPENCODE_MCP_CHAIN).toBe("parent-a");
+  });
+
   it("reports existing active servers from the database", async () => {
     resetDbForTests();
     const now = Date.now();

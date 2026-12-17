@@ -1,3 +1,9 @@
+import {
+  getDelegationChain,
+  getDelegationDepth,
+  getMaxDelegationDepth,
+  isTerminalDelegationDepth,
+} from "../../platform/index.js";
 import { formatTierGuide, formatUsageLimits, getUsageLimits } from "../../usage/index.js";
 
 const QUOTA_FALLBACK = `OpenCode Go allowance — unavailable right now (the Go endpoints could not be fetched and no cached snapshot exists).
@@ -11,6 +17,7 @@ All models share a single dollar allowance per 5h / week / month, so an expensiv
  * model id, so they are deliberately not repeated here.
  */
 export async function createDelegateTaskInstructions(): Promise<string> {
+  if (isTerminalDelegationDepth()) return terminalInstructions();
   const limits = await getUsageLimits();
   const quotaBlock = limits ? formatUsageLimits(limits) : QUOTA_FALLBACK;
 
@@ -48,4 +55,13 @@ Worktree caveats:
 Usage reports aggregate only direct assistant-message INFO metrics (input, output, reasoning, cache read/write, and OpenCode-reported cost); step-finish parts are excluded to avoid double counting. Run and session metrics are independent, based on all direct assistant messages in the session snapshot, and do not include descendant or subagent sessions. Missing/invalid metrics remain unknown and make completeness explicit. Cost has no verified currency and is not an invoice total. Historical results retain the usage snapshot captured at run finalization; its session summary is historical, not the latest session total. Live status may expose a partial snapshot with its capture time, or a diagnostic when message data is unavailable.
 
 Do not call opencode_get_task_result before the task has finished, and prefer opencode_wait_for_task over polling opencode_get_task_status in a loop.`;
+}
+
+function terminalInstructions(): string {
+  const chain = getDelegationChain()
+    .map((serverId, index, entries) =>
+      index === entries.length - 1 ? `${serverId} (you)` : serverId,
+    )
+    .join(" -> ");
+  return `This opencode-mcp process is serving a delegated task at delegation_depth ${getDelegationDepth()} of max ${getMaxDelegationDepth()} (chain: ${chain}). It has reached the maximum delegation depth, so the opencode_* tools are disabled and not registered in this session. Do not attempt to call opencode_* tools or delegate to subagents; perform the task directly with your own tools.`;
 }

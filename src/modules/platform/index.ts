@@ -8,7 +8,14 @@
  * the module-boundary guardrail. The single instances — the SQLite handle and
  * the instance id — live in exactly one infrastructure module.
  */
-export { getMaxToolTimeoutMs } from "./infrastructure/config.js";
+export {
+  DEFAULT_MAX_DELEGATION_DEPTH,
+  getDelegationChain,
+  getDelegationDepth,
+  getMaxDelegationDepth,
+  getMaxToolTimeoutMs,
+  isTerminalDelegationDepth,
+} from "./infrastructure/config.js";
 export {
   getDb,
   getInstanceId,

@@ -414,7 +414,7 @@ describe("opencode_continue_task", () => {
     expect(dispatchPromptMock).toHaveBeenCalledWith({
       sessionId: "session-1",
       messageId: expect.stringMatching(/^msg_/),
-      text: "keep going",
+      text: expect.stringMatching(/keep going[\s\S]*chain: srv-1 \(you\)/),
       agent: "build",
       model: { providerID: "anthropic", modelID: "claude-sonnet-4" },
     });
@@ -437,7 +437,7 @@ describe("opencode_continue_task", () => {
     expect(dispatchPromptMock).toHaveBeenCalledWith({
       sessionId: "session-1",
       messageId: expect.any(String),
-      text: "keep going",
+      text: expect.stringMatching(/keep going[\s\S]*chain: srv-1 \(you\)/),
     });
   });
 

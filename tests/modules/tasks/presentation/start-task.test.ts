@@ -814,7 +814,15 @@ describe("opencode_start_task", () => {
 
     expect(promptAsync).toHaveBeenCalledWith({
       path: { id: "session-1" },
-      body: { messageID: "msg_generated-task-id", parts: [{ type: "text", text: "do the thing" }] },
+      body: {
+        messageID: "msg_generated-task-id",
+        parts: [
+          {
+            type: "text",
+            text: expect.stringMatching(/do the thing[\s\S]*delegation_depth: 1/),
+          },
+        ],
+      },
     });
     vi.doUnmock("@opencode-ai/sdk");
     vi.resetModules();

@@ -56,6 +56,7 @@ describe("createDelegateTaskInstructions", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 
   it("tells the agent to build ids only from list_agents output", async () => {
@@ -108,6 +109,20 @@ describe("createDelegateTaskInstructions", () => {
     expect(instructions).not.toContain("1000");
     // The tier-to-task mapping must appear exactly once.
     expect(instructions.match(/exploration/g)).toHaveLength(1);
+  });
+
+  it("returns terminal delegation instructions without fetching usage limits", async () => {
+    vi.stubEnv("OPENCODE_MCP_DEPTH", "1");
+    vi.stubEnv("OPENCODE_MCP_MAX_DELEGATION_DEPTH", "1");
+    vi.stubEnv("OPENCODE_MCP_CHAIN", "srv-a,srv-b");
+
+    const instructions = await createDelegateTaskInstructions();
+
+    expect(getUsageLimitsMock).not.toHaveBeenCalled();
+    expect(instructions).toContain("delegation_depth 1 of max 1");
+    expect(instructions).toContain("chain: srv-a -> srv-b (you)");
+    expect(instructions).toContain("opencode_* tools are disabled");
+    expect(instructions).toContain("perform the task directly");
   });
 
   it("degrades to a quota-aware fallback when the limits cannot be resolved", async () => {

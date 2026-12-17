@@ -23,7 +23,7 @@ export interface ServerPolicyPort<TConfig> {
 
 /** Port: spawns a server and walks ports when one is taken. */
 export interface ServerLauncherPort<TConfig> {
-  start: (request: { port?: number; config: TConfig }) => Promise<LaunchedServer>;
+  start: (request: { serverId: string; port?: number; config: TConfig }) => Promise<LaunchedServer>;
 }
 
 /** Port: live server registry plus its durable "still active" query. */
@@ -56,11 +56,14 @@ export async function startServer<TConfig>(
     // The server inherits this process' cwd, so its project worktree is the
     // directory the MCP host was launched in — no cwd argument needed.
     const directory = await ports.resolveRoot();
+    // Generate the id before launch so the launcher can append it to the
+    // delegation chain inherited by child MCP processes.
+    const serverId = ports.newId();
     const launched = await ports.launcher.start({
+      serverId,
       port: input.port,
       config: ports.policy.buildConfig(policy, { rootDirectory: directory }),
     });
-    const serverId = ports.newId();
 
     const existingActiveServers = ports.registry.listActive();
 

@@ -1,4 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { isTerminalDelegationDepth } from "../platform/index.js";
 import {
   registerOpencodeListAgents,
   registerOpencodeListServers,
@@ -24,6 +25,9 @@ import { cleanupWorkspace, registerOpencodeCleanupWorkspace } from "../workspace
  * servers module cannot import it without a servers<->tasks cycle.
  */
 export function registerTools(server: McpServer) {
+  // Terminal delegation depth: expose no opencode_* tools at all, so a
+  // delegated agent at the maximum nesting level cannot recurse.
+  if (isTerminalDelegationDepth()) return;
   registerOpencodeStartServer(server);
   registerOpencodeStopServer(server, (serverId) =>
     stopTrackedServer(serverId, { stopServer: stopServerObservers }),
