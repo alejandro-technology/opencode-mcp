@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Releases before `1.2.0` predate this file and are not documented here.
 
+## [1.8.0] — 2026-12-17
+
+Delegation chains now carry their nesting level from the process tree into
+every dispatched prompt, and a terminal-depth mode stops recursion at the
+configured maximum.
+
+- **Delegation context injected into task prompts.** `opencode_start_task` and
+  `opencode_continue_task` append an `[opencode-mcp delegation context]` block
+  to every dispatched prompt with `delegation_depth`, `max_delegation_depth`,
+  the server `chain` (marking the current server `(you)`), and explicit
+  guidance: at the maximum depth the task is told `opencode_*` tools are
+  disabled and to work directly; below a raised maximum it may delegate only
+  if strictly necessary and never beyond the cap.
+- **Depth and chain propagate through spawned servers.** Before launching an
+  OpenCode server the MCP process sets `OPENCODE_MCP_DEPTH`,
+  `OPENCODE_MCP_CHAIN` (ancestors plus the new server id), and the resolved
+  max depth on the child process environment, which child MCP processes
+  inherit. The server id is now generated before launch so it can join the
+  chain; the parent's own environment is restored immediately after the
+  synchronous spawn.
+- **`OPENCODE_MCP_MAX_DELEGATION_DEPTH` caps nesting.** Default `1` (outer host
+  at depth `0`, tasks in its spawned server at depth `1`); precedence matches
+  `MCP_TOOL_TIMEOUT` (env var > CLI arg > default), invalid/non-positive values
+  fall back to the default. `getDelegationDepth`, `getDelegationChain`,
+  `getMaxDelegationDepth`, and `isTerminalDelegationDepth` are exported from
+  the platform facade.
+- **Terminal mode.** Once `delegation_depth >= max`, the MCP process registers
+  no `opencode_*` tools at all and serves terminal instructions stating the
+  depth, max, and chain and telling the agent to perform the task directly
+  (skipping the live usage fetch). README documents the context block,
+  inherited env vars, terminal behavior, and how to raise the cap.
+
+Validation: 805 tests pass with 100% coverage; build and lint clean.
+
 ## [1.7.1] — 2026-12-17
 
 Documentation-only release.
