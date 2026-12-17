@@ -3,6 +3,7 @@
 [![CI](https://github.com/alejandro-technology/opencode-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/alejandro-technology/opencode-mcp/actions/workflows/ci.yml)
 [![coverage](https://img.shields.io/badge/coverage-100%25-brightgreen)](https://github.com/alejandro-technology/opencode-mcp/blob/main/vitest.config.ts)
 [![npm](https://img.shields.io/npm/v/mcp-server-opencode)](https://www.npmjs.com/package/mcp-server-opencode)
+[![OpenCode MCP on mcprush](https://mcprush.com/badge/opencode-mcp/score.svg)](https://mcprush.com/to/opencode-mcp?ref=badge)
 
 **Keep your lead agent lean and save tokens by delegating heavy tasks to background subagents.**
 
@@ -155,23 +156,29 @@ Some MCP hosts ignore server-provided instructions or lazy-load MCP tool schemas
 <!-- OPENCODE AGENTS PROTOCOL-->
 ## Optional Delegation via `opencode-mcp`
 
-You have optional access to the `opencode-mcp` server (`opencode_*` tools) for delegating work to asynchronous OpenCode subagents. Use it only when your own judgment says offloading genuinely helps—it is never required, and straightforward work should be handled directly or with native tools whenever simpler.
+You have optional access to the `opencode-mcp` server (`opencode_*` tools) for delegating work to asynchronous OpenCode subagents. Use it only when offloading genuinely helps—never by default when direct edits or native tools are simpler.
 
-Where it tends to add value:
-- **Context protection**: large codebase exploration, log analysis, or repetitive test-fix loops that would bloat the main conversation.
-- **Parallelism & model routing**: independent subtasks that benefit from running asynchronously in parallel or on cheaper/specialized OpenCode agents and models.
-- **Isolation & verification**: risky or parallel edits in an isolated Git worktree (`workspace_mode: "worktree"`) or runs where structured verification (`expected_changes`, `checks`) is useful.
+Where it adds value:
+- **Context protection**: large codebase exploration, log analysis, or repetitive test-fix loops.
+- **Parallelism & model routing**: splitting work into multiple short, independent subtasks running concurrently on `high-volume` OpenCode models.
+- **Isolation**: parallel or risky edits in managed Git worktrees (`workspace_mode: "worktree"`).
 
-Available tools:
-- **Servers & discovery**: `opencode_list_servers` (`limit`, `since`, `until`) lists active and recent servers; `opencode_start_server` (`port`, `external_directory`: `read-only` | `allow` | `deny`) starts a headless OpenCode server in the current working directory; `opencode_stop_server` (`server_id`) stops it; `opencode_list_agents` (`server_id`, `directory`) discovers available agents, exact `provider/model` IDs, and quota/pricing tiers.
-- **Dispatch & control**: `opencode_start_task` (`server_id`, `prompt`, `directory`, `workspace_mode`: `shared` | `worktree`, `base_ref`, `agent`, `model`, `expected_changes`, `checks`) starts an async subagent session; `opencode_continue_task` (`task_id`, `prompt`, `agent`, `model`, `expected_changes`, `checks`) sends a follow-up to the same session; `opencode_cancel_task` (`task_id`) aborts a running task.
-- **Waiting & retrieval**: `opencode_wait_for_task` (`task_ids`, `mode`: `all` | `any`, `timeout_ms`, `poll_interval_ms`, `until`: `execution` | `report`, `include_progress`) waits for one or more tasks to finish; `opencode_get_task_status` (`task_id`, `run_id`, `include_progress`) checks progress without blocking; `opencode_get_task_result` (`task_id`, `run_id`) fetches the final output, execution report, and usage metrics.
-- **Cleanup**: `opencode_cleanup_workspace` (`workspace_id`, `discard_changes`) removes a managed Git worktree after its reports finalize.
-
-If you choose to use it:
-- Check `opencode_list_servers` before starting a new server, and inspect `opencode_list_agents` so any `model` override is copied verbatim as `provider/model`.
-- `opencode_wait_for_task` intentionally returns early around ~55s with `timed_out: true` to stay within host timeouts—call it again until tasks finish, then fetch `opencode_get_task_result`.
-- Managed worktrees are kept after completion until removed with `opencode_cleanup_workspace` (pass `discard_changes: true` if the task wrote files).
+Workflow & operational rules:
+- **Server & discovery**: Check `opencode_list_servers` before spawning a new server (`opencode_start_server`). Run `opencode_list_agents` (passing `directory` when targeting a subproject) and always pass an explicit `model` copied verbatim as `provider/model`—omitting `model` falls back to the server default and can burn quota unexpectedly.
+- **Prefer `high-volume` models**: Default strictly to `high-volume` tier models and spread parallel tasks across different `high-volume` models to distribute quota. Only escalate to `balanced`/`scarce` when explicitly requested or when a step genuinely cannot be solved on `high-volume`. If a model fails immediately with `APIError` / empty output, switch to another `high-volume` model instead of retrying the same one. Avoid `*-contributor*` models for confidential code.
+- **Small parallel tasks over one large task**: Prefer decomposing work into several short, well-scoped tasks executed in parallel rather than a single monolithic task—shorter tasks stall less, stay focused, and are cheaper to recover if one fails. Assign disjoint files per parallel task and inline any shared interface contracts in each prompt.
+- **Prevent recursive delegation**: Subagents inherit workspace instructions (`AGENTS.md`). Always tell delegated prompts explicitly: *"Do not call `opencode_*` tools or delegate to subagents; perform the task directly."*
+- **Parallelism & leases (`workspace_busy`)**:
+  - `workspace_mode: "shared"` holds an exclusive lease per directory; concurrent tasks on the same directory fail with `workspace_busy`. Queue them, target distinct directories, or use `workspace_mode: "worktree"`.
+  - Multiple `worktree` tasks run in parallel on the same repo, but an active `worktree` task also blocks `shared` tasks on the source root.
+  - For `worktree` or subdirectory tasks, prefer native agents (`build` / `general`) with self-contained prompts—custom `.opencode/agents/` definitions often fail to resolve outside the server root.
+- **Paths & checks**: `start_task.directory` resolves relative to the server's launch directory (not your own `cwd`); check `workspace.source_directory` in the response to avoid accidental path nesting. `checks` execute directly without a shell; omit `checks[].cwd` to default to the task directory.
+- **Waiting, stalls & recovery**:
+  - `opencode_wait_for_task` intentionally returns early around ~55s with `timed_out: true`—loop it until terminal status, then call `opencode_get_task_result`. Use `opencode_get_task_status` only for non-blocking progress checks.
+  - If a task stalls with no progress for >4–5 min, cancel it (`opencode_cancel_task`), inspect/clean up, and relaunch with another `high-volume` model or finish locally. Note that `task_id`s do not survive server restarts.
+- **Harvest, verify & cleanup**:
+  - Never trust the final report blindly (`expected_changes` / `changes` can be incomplete due to path-prefix mismatches or Unix sockets inside the workspace). Always verify results directly on disk (diff, typecheck, tests).
+  - Managed worktrees persist until removed with `opencode_cleanup_workspace` (pass `discard_changes: true` if files were written). Even when a task fails near the end (e.g. permission error), inspect and harvest valid changes from the worktree before cleaning it up.
 <!-- END OPENCODE AGENTS PROTOCOL-->
 
 ```
