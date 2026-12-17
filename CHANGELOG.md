@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Releases before `1.2.0` predate this file and are not documented here.
 
+## [1.7.1] — 2026-12-17
+
+Documentation-only release.
+
+- **Optional agent instructions snippet in the README.** For MCP hosts that
+  ignore server-provided instructions or lazy-load tool schemas, the README now
+  documents an `AGENTS.md`-style `OPENCODE AGENTS PROTOCOL` block that can be
+  pasted into project or global instruction files.
+- **Refreshed delegation guidance.** The snippet defaults to `high-volume`
+  models with explicit `provider/model` overrides, prefers small parallel
+  tasks, explains `workspace_busy` lease behavior, and covers stall recovery
+  and result verification.
+- **mcprush badge** added to the README header.
+
 ## [1.7.0] — 2026-11-27
 
 Every unbounded SQL path is bounded, indexed, or pushed into the database:
